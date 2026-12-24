@@ -21,6 +21,12 @@ After the first open it works with no signal. After any change, run `npm run bui
 - Tap any of the four small numbers to change what it shows. The padlock blocks splashes.
 - Turn the phone sideways for the landscape layout.
 
+## Hal's voice
+
+Hal speaks with recorded phrases made by the free Kokoro voice model (`bm_george`, Apache 2.0). They download once, on the first open, and then work with no signal. Settings > Hal shows the progress. Until they are saved, or for a line with no recording, the phone's own voice speaks.
+
+If you change what Hal says, `npm test` names any phrase that has no recording. `tools/record-voice.mjs` records the missing ones; its first lines say how.
+
 ## Limits
 
 - Web apps lose GPS when the iPhone locks, so the app keeps the screen on. Recording with the screen off needs a native build.
@@ -30,12 +36,14 @@ After the first open it works with no signal. After any change, run `npm run bui
 
 ## Develop
 
-`npm start` serves http://localhost:5190. `npm test` runs the engine tests.
+`npm start` serves http://localhost:5190. `npm test` runs the engine and voice tests.
 
 | File | What |
 |---|---|
 | `js/signal.js` | Stroke detector, GPS, simulator |
 | `js/hal.js` | Coaching rules, cue timing, knowledge, voice commands |
+| `js/script.js` | Splits Hal's lines into phrases, and lists every phrase to record |
+| `js/voice.js`, `voice/` | Plays the recordings, joined up |
 | `js/session.js` | One outing: pieces, laps, splits, Hal's answers |
 | `js/store.js` | Saved sessions, TCX/CSV export, unit import |
 | `js/app.js`, `app.css` | Screens |
