@@ -1,0 +1,78 @@
+// Hal's recording script: turns any line he says into recorded phrases, one number each, and lists every phrase to record.
+// The screen always shows the exact line; the voice may round (1,287 metres is spoken as 1,290).
+import { TOPICS, PRAISE, DRIVE, saySplit } from "./hal.js";
+
+const S = "((?:one|two|three|four|five) (?:flat|oh [a-z]+|\\d\\d))", D = "([\\d,]+)", T = "(?:(\\d+) minutes?)? ?(?:(\\d+)(?: seconds)?)?", N = "(\\d+)", X = "([\\d.]+)";
+const mins = n => `${n} minute${n === 1 ? "" : "s"}`, half = x => (Math.round(x * 2) / 2).toFixed(1).replace(".0", ""), secs = t => { const [m, s] = t.split(":"); return saySplit(m * 60 + +s); };
+function dist(text, end = ".") {
+  const n = Math.round(+String(text).replace(/,/g, "") / 10) * 10, k = Math.floor(n / 1000), r = n % 1000;
+  if (!n) return [`0 metres${end}`];
+  return !r ? [`${k} thousand metres${end}`] : !k ? [`${r} metres${end}`] : [`${k} thousand`, `${r < 100 ? "and " : ""}${r} metres${end}`];
+}
+function time(m, s, end = ".") {
+  m = +m || 0; s = +s || 0;
+  if (!m) return [`${s} second${s === 1 ? "" : "s"}${end}`];
+  return s && m < 20 ? [`${mins(m)},`, `${s}${end}`] : [`${mins(m)}${end}`];
+}
+const RULES = [
+  [`${S}, rate ${N}\\.`, (s, n) => [`${s},`, `rate ${n}.`]],
+  [`${S}, ${N} off target\\.`, (s, n) => [`${s},`, `${n} off target.`]],
+  [`you're on ${S}, right on target\\.`, s => [`you're on ${s},`, "right on target."]],
+  [`average ${S}(?:, rate ${N})?\\.`, (s, n) => [`average ${s},`, ...(n ? [`rate ${n}.`] : [])]],
+  [`even pacing: both halves at about ${S}\\.`, s => ["even pacing.", `both halves at about ${s}.`]],
+  [`split ([\\d:.]+) against a target of ([\\d:.]+)\\.`, (a, b) => [`${secs(a)}.`, `need ${secs(b)}.`]],
+  [`${D} metres in ${T}\\.`, (d, m, s) => [...dist(d, ","), ...time(m, s)]],
+  [`${D} metres to go\\.`, d => [...dist(d, ","), "to go."]],
+  [`${D} metres(?: done)?\\.`, d => dist(d)],
+  [`${N} seconds left\\.`, n => n < 60 ? [`${+n} seconds`, "left."] : [...time(Math.floor(n / 60), n % 60, ","), "left."]],
+  [`(?:${N} times )?${D} (metre|stroke)(?: piece)?(?: at ${N})?\\.`, (r, d, u, n) => [...(r ? [`${r} times,`] : []), ...(u === "metre" ? dist(d, ",") : [`${d} strokes,`]), ...(n ? [`at ${n}.`] : [])]],
+  [`(?:${N} times )?(?:(\\d+) minutes?)? ?(?:(\\d+)(?: seconds)?)?(?: piece)?(?: at ${N})?\\.`, (r, m, s, n) => [...(r ? [`${r} times,`] : []), ...time(m, s, r || n ? "," : "."), ...(n ? [`at ${n}.`] : [])]],
+  [`rate ${X} against a target of ${N}\\.`, (a, b) => [`rate ${Math.round(a)}.`, `the target is ${b}.`]],
+  [`split slipped ${X} seconds over 20 strokes\\.`, x => [`your split slipped by about ${Math.round(x)} seconds.`]],
+  [`your recovery is ${X} times your drive at rate ${N}\\.`, x => [`your recovery is ${x} times your drive.`]],
+  [`you're at rate ${N}, moving ${X} metres a stroke\\.`, (n, x) => [`you're at rate ${n},`, `moving about ${half(x)} metres a stroke.`]],
+  [`the rate held at ${N}, but each stroke went ${X} metres less far\\.`, (n, x) => [`the rate held at ${n},`, `but each stroke went ${x} metres less far.`]],
+  ["as you tired you rushed the slide more: .*", () => ["as you tired you rushed the slide more."]],
+].map(([re, f]) => [new RegExp(`^${re}$`), f]);
+
+const sentences = t => t.toLowerCase().replace(/[‘’]/g, "'").replace(/([.!?])\s+/g, "$1\n").split("\n").map(x => x.trim()).filter(Boolean);
+export const phrases = text => sentences(text).flatMap(s => {
+  if (/^\d+\.$/.test(s)) return [s];
+  for (const [re, f] of RULES) { const m = s.match(re); if (m) return f(...m.slice(1)); }
+  return [s];
+});
+
+const FIXED = [
+  "Rate up.", "Longer, slower slide.", "Squeeze the legs.", "Split's drifting.", "More power through the legs. Hold the rate.", "Don't let it fade. Hold the split.", "Stay with it. Legs, legs, legs.", "Same power, every stroke.",
+  "Slow the slide. Let the boat run.", "Patience on the recovery.", "Hands away, then roll up slowly.", "Steady rhythm.", "Same stroke every stroke.", "Find the rhythm and hold it.",
+  "Two.", "One.", "Go!", "1500 to go.", "1000 to go.", "500 to go.", "250 to go.", "100 to go.", "Last hundred. Everything now!", "Halfway. Hold it.", "One minute to go.", "Thirty seconds.", "Ten seconds. Go!", "Last ten.",
+  "Starting on your first stroke.", "Starting in three strokes.", "Piece done.", "Piece stopped.", "to go.", "left.", "right on target.", "Hold it.", "Find it in the legs.", "Every stroke's money in the bank.", "This is where it counts.", "Empty the tank!", "Give me everything!",
+  "Your rhythm is very steady.", "You're patient on the slide, and the boat is running.", "Well paced.", "That's power dropping, not rhythm.", "even pacing.", "as you tired you rushed the slide more.",
+  "The main thing to work on is rushing the slide.", "The main thing to work on is an uneven rhythm.", "Nothing stands out as a fault right now. Keep doing exactly that.", "Give me ten strokes and I'll tell you.",
+  "No GPS split yet.", "No strokes yet.", "Nothing to explain right now. Your stroke looks good.", "Paddle at light pressure and focus on a long, relaxed stroke.", "No finished piece to review yet.", "Easy there. Nice work.", "Okay, fewer cues.", "Okay, more coaching.", "I'm back.", "I haven't said anything yet.",
+  "I don't know that one yet. I've saved it to your session notes.", "I don't know that one.", "Try the catch, the slide, rate, breathing or boat check.",
+  ...["catch", "drive", "finish", "rhythm", "posture"].map(a => `Okay, we'll work on your ${a}.`),
+];
+const span = (a, b, f, step = 1) => { const o = []; for (let i = 0; a + i * step <= b + 1e-9; i++) o.push(f(a + i * step)); return o; }, dec = (a, b, f) => span(a * 10, b * 10, i => f((i / 10).toFixed(1)));
+/** Every phrase Hal can need, most used first. */
+export function catalogue() {
+  const all = [
+    ...[...FIXED, ...PRAISE, ...DRIVE, ...Object.values(TOPICS).flatMap(t => [...t.why, `The fix: ${t.fix}`, t.drill])].flatMap(phrases),
+    ...span(1, 59, n => `${n}.`), ...span(1, 59, n => `${n},`), ...span(10, 60, n => `rate ${n}.`), ...span(12, 50, n => `target rate ${n}.`), ...span(12, 50, n => `at ${n}.`), ...span(12, 50, n => `the target is ${n}.`),
+    ...["find", "bring it down to", "settle to", "sharper hands,"].flatMap(c => span(12, 50, n => `${c} ${n}.`)), ...span(10, 60, n => `you're at rate ${n},`), ...span(10, 60, n => `the rate held at ${n},`),
+    ...span(80, 300, s => `${saySplit(s)},`), ...span(80, 300, s => `${saySplit(s)}.`), ...["need", "find", "target split"].flatMap(c => span(80, 200, s => `${c} ${saySplit(s)}.`)),
+    ...span(80, 200, s => `you're on ${saySplit(s)},`), ...span(80, 270, s => `average ${saySplit(s)},`), ...span(80, 240, s => `both halves at about ${saySplit(s)}.`), ...span(0, 4, n => `${n} off target.`),
+    ...[",", "."].flatMap(e => [`0 metres${e}`, ...span(10, 990, n => `${n} metres${e}`, 10), ...span(10, 90, n => `and ${n} metres${e}`, 10), ...span(1, 42, n => `${n} thousand metres${e}`)]), ...span(1, 42, n => `${n} thousand`),
+    ...span(0, 59, n => `${n} second${n === 1 ? "" : "s"}.`), ...span(1, 59, n => `${n} second${n === 1 ? "" : "s"},`), ...span(1, 59, n => `${n} seconds`), ...span(1, 180, n => `${mins(n)}.`), ...span(1, 60, n => `${mins(n)},`),
+    ...span(2, 20, n => `${n} times,`), ...span(1, 100, n => `${n} strokes,`), ...span(1, 100, n => `${n} strokes left.`), ...span(1, 30, n => `lap ${n}.`), ...span(2, 15, n => `your split slipped by about ${n} seconds.`),
+    ...dec(0.3, 2, x => `your recovery is ${x} times your drive.`), ...dec(1, 2.2, x => `aim for about ${x}.`), ...dec(0.3, 6, x => `right now your recovery is ${x} times as long as your drive.`), ...dec(1.2, 6, x => `your rate varies by ${x} beats over 8 strokes.`),
+    ...span(4, 16, x => `moving about ${half(x)} metres a stroke.`, 0.5), ...dec(0.1, 6, x => `but each stroke went ${x} metres less far.`),
+    ...span(1, 20, n => `you faded by ${n} second${n > 1 ? "s" : ""} a five hundred in the second half.`), ...span(1, 20, n => `negative split: the second half was ${n} second${n > 1 ? "s" : ""} a five hundred quicker.`),
+  ];
+  return [...new Set(all)];
+}
+
+const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" "), TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const words = n => n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : "") : n < 1000 ? `${ONES[Math.floor(n / 100)]} hundred${n % 100 ? ` and ${words(n % 100)}` : ""}` : n % 1000 ? `${ONES[Math.floor(n / 1000)]} thousand ${words(n % 1000)}` : `${words(n / 1000)} thousand`;
+/** What the voice model is asked to read. */
+export const reading = p => { const t = p.replace(/^1500 to go/, "fifteen hundred to go").replace(/(\d+)\.(\d)/g, (_, a, b) => `${words(+a)} point ${ONES[b]}`).replace(/\d+/g, n => words(+n)).replace(/\bgps\b/g, "G P S").replace(/\bi\b/g, "I"); return t[0].toUpperCase() + t.slice(1); };

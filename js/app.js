@@ -3,6 +3,7 @@ import { Simulator, splitOf } from "./signal.js";
 import * as H from "./hal.js";
 import { Session, amountText } from "./session.js";
 import * as S from "./store.js";
+import * as V from "./voice.js";
 
 const { settings: cfg, keep } = S, { fmtSplit, fmtTime } = H;
 const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
@@ -55,18 +56,15 @@ let wake; const keepAwake = async () => { try { wake = await navigator.wakeLock?
 
 // ---------------------------------------------------------------- voice
 
-const tts = window.speechSynthesis;
-const pickVoice = () => { const v = tts?.getVoices() ?? []; return v.find(x => x.lang === "en-GB" && /daniel|ryan|george/i.test(x.name)) ?? v.find(x => x.lang === "en-GB") ?? v.find(x => x.lang.startsWith("en")); };
-function speak(text, urgent) {
-  if (!tts || !cfg.voice) return; if (urgent) tts.cancel();
-  const u = new SpeechSynthesisUtterance(text); u.lang = "en-GB"; const v = pickVoice(); if (v) u.voice = v; u.rate = 1.08; tts.speak(u);
-}
+const voiceText = () => ({ ready: "Recorded voice, saved for offline", loading: `Saving Hal's voice: ${V.voice.pct}%` })[V.voice.state] ?? "Using this phone's voice";
+V.voice.onchange = () => { const e = $("#vstate"); if (e) e.textContent = voiceText(); };
+const speak = (text, urgent) => { if (cfg.voice) V.speak(text, urgent); };
 const Rec = window.SpeechRecognition ?? window.webkitSpeechRecognition; let rec = null;
-function stopListening() { try { rec?.abort(); } catch { /* already stopped */ } rec = null; }
+function stopListening() { try { rec?.abort(); } catch { /* already stopped */ } if (rec) V.audioMode("playback"); rec = null; }
 function listen(onText, onState) {
   stopListening(); if (!Rec) return onState("off");
   try {
-    rec = new Rec(); rec.lang = "en-GB"; rec.interimResults = true;
+    V.audioMode("auto"); rec = new Rec(); rec.lang = "en-GB"; rec.interimResults = true;
     rec.onresult = e => { const r = e.results[e.results.length - 1]; onState("hearing", r[0].transcript); if (r.isFinal) onText(r[0].transcript); };
     rec.onerror = e => { if (e.error !== "aborted") onState("off"); }; rec.onend = () => onState("ended"); rec.start(); onState("on");
   } catch { onState("off"); }
@@ -123,7 +121,7 @@ const TABS = {
     const sw = (k, t, d) => `<button class="item" role="switch" aria-checked="${!!cfg[k]}" data-sw="${k}"><span><b>${t}</b><small>${d}</small></span><span class="sw"></span></button>`;
     const seg = (k, t, o) => `<div class="item"><b>${t}</b><div class="seg">${o.map(([v, l]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${String(cfg[k]) === String(v)}">${l}</button>`).join("")}</div></div>`;
     view.innerHTML = `<h1>Settings</h1><h2>Screen</h2><div class="group">${seg("theme", "Display", [["day", "Daylight"], ["night", "Night"]])}${seg("window", "Split average", [[3, "3 s"], [6, "6 s"], [10, "10 s"]])}</div>
-      <h2>Hal</h2><div class="group">${sw("voice", "Spoken coaching", "Through the speaker or your headset")}${seg("chat", "Cues", [["quiet", "Few"], ["normal", "Some"], ["chatty", "Many"]])}${sw("autoExplain", "Explain at rest", "When a cue isn't working, Hal goes deeper once you paddle")}${seg("callEvery", "Call split and rate<small>Every so many strokes</small>", [[0, "Off"], [30, "30"], [60, "60"]])}</div>
+      <h2>Hal</h2><div class="group">${sw("voice", "Spoken coaching", `<span id="vstate">${voiceText()}</span>`)}${seg("chat", "Cues", [["quiet", "Few"], ["normal", "Some"], ["chatty", "Many"]])}${sw("autoExplain", "Explain at rest", "When a cue isn't working, Hal goes deeper once you paddle")}${seg("callEvery", "Call split and rate<small>Every so many strokes</small>", [[0, "Off"], [30, "30"], [60, "60"]])}</div>
       <h2>Mounting your phone</h2><p class="mute">Fix it firmly to the boat, at any angle, in a waterproof case. Stroke rate comes from the boat's movement, so a loose phone or a pocket gives poor readings. Hal finds the bow direction in your first few strokes.</p>
       <h2>Good to know</h2><p class="mute">Keep the app open while you row: iPhones stop GPS for web apps when the screen locks, so Proteus keeps the screen on. Technique cues about your body need the unit's camera. On the phone alone, Hal coaches rate, split, rhythm and slide control.</p><p class="mute" style="margin-top:10px">Your sessions stay on this phone. Export the ones you want to keep from the Log.</p>`;
   },
@@ -184,7 +182,7 @@ const FIELDS = {
 async function start(sim) {
   if (live) return;
   if (!sim && PREVIEW) return toast("This preview can't use GPS. Tap Simulated row to see it working.");
-  if (tts && cfg.voice) tts.speak(new SpeechSynthesisUtterance(" "));     // iPhones only allow speech unlocked by a tap
+  if (cfg.voice) V.unlock();
   let motion = true;
   if (!sim) { motion = await askMotion(); watchGPS(); }
   keepAwake();
@@ -283,9 +281,9 @@ box.addEventListener("click", e => {
   if (d.a === "toggle") { s.paused ? s.resume() : s.pause(); live.painted = 0; paint(); }
   if (d.a === "mode" && !live.held) goPage((live.page + 1) % 4);
   if (d.a === "finish") finish(); if (d.a === "talk") talk(); if (d.a === "lock") lock();
-  if (d.a === "voice") { keep({ voice: !cfg.voice }); if (!cfg.voice) tts?.cancel(); b.classList.toggle("off", !cfg.voice); toast(cfg.voice ? "Hal's voice is on" : "Hal is muted. Cues still show on screen"); }
+  if (d.a === "voice") { keep({ voice: !cfg.voice }); cfg.voice ? V.unlock() : V.hush(); b.classList.toggle("off", !cfg.voice); toast(cfg.voice ? "Hal's voice is on" : "Hal is muted. Cues still show on screen"); }
   if (d.a === "theme") { keep({ theme: cfg.theme === "day" ? "night" : "day" }); box.className = cfg.theme; }
-  if (d.x) { live.x = +d.x; if (live.x > 1) tts?.cancel(); $$("[data-x]", box).forEach(x => x.setAttribute("aria-pressed", x === b)); }
+  if (d.x) { live.x = +d.x; if (live.x > 1) V.hush(); $$("[data-x]", box).forEach(x => x.setAttribute("aria-pressed", x === b)); }
   if (d.f) { const k = Object.keys(FIELDS), f = [...cfg.fields]; let i = k.indexOf(f[d.f]); do i = (i + 1) % k.length; while (f.includes(k[i])); f[d.f] = k[i]; keep({ fields: f }); fields(); live.painted = 0; paint(); }
 });
 function lock() {
@@ -297,7 +295,7 @@ function lock() {
 function talk() {
   const quick = ["What's my split?", "How's my technique?", "Why?", "Give me a drill", "Motivate me", "Five hundred metre piece", "Stop the piece", "Talk less", "Talk more"];
   openSheet("Ask Hal", `<p id="hear" style="font-size:20px;font-weight:600;min-height:29px;margin-bottom:14px" aria-live="polite"></p><div class="wrap">${quick.map(q => `<button class="chip" data-say="${q}">${q}</button>`).join("")}</div><form class="ask" style="margin-bottom:0"><input id="say" placeholder="Or type: rate 24" enterkeyhint="send" autocomplete="off" aria-label="Say to Hal"><button>Ask</button></form>`);
-  const say = t => { t = t.trim(); if (!t || !live) return; sheet.close(); const r = live.s.hear(t); if (r.mute !== undefined) { keep({ voice: !r.mute }); if (r.mute) tts?.cancel(); $("[data-a=voice]", box).classList.toggle("off", r.mute); } live.painted = 0; };
+  const say = t => { t = t.trim(); if (!t || !live) return; sheet.close(); const r = live.s.hear(t); if (r.mute !== undefined) { keep({ voice: !r.mute }); r.mute ? V.hush() : V.unlock(); $("[data-a=voice]", box).classList.toggle("off", r.mute); } live.painted = 0; };
   sheet.onclick = e => { const q = e.target.closest("[data-say]")?.dataset.say; if (q) say(q); };
   $(".ask", sheet).onsubmit = e => { e.preventDefault(); say($("#say").value); };
   document.activeElement?.blur?.();
@@ -305,7 +303,7 @@ function talk() {
 }
 
 async function finish() {
-  const s = live.s; clearInterval(live.timer); tts?.cancel(); try { wake?.release(); } catch { /* gone */ }
+  const s = live.s; clearInterval(live.timer); V.hush(); try { wake?.release(); } catch { /* gone */ }
   const r = s.record(); live = null; box.hidden = true; box.innerHTML = ""; S.clearLive().catch(() => {});
   if (r.strokes.length < 3 && r.dist < 50) { toast("Too short to save."); return render(); }
   try { await S.saveSession(r); } catch { toast("This phone's storage is full, so the session couldn't be saved. Export it now."); }
@@ -389,5 +387,6 @@ S.allSessions().then(async a => {
 }).catch(() => {});
 if (cfg.gps) watchGPS();
 setInterval(() => { if (!live) showGPS(); }, 2000);
+if (cfg.voice) setTimeout(V.loadVoice, 1500);
 if ("serviceWorker" in navigator && window.isSecureContext && location.hostname !== "localhost") navigator.serviceWorker.register("sw.js").catch(() => {});
 navigator.storage?.persist?.().catch(() => {});

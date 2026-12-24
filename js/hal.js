@@ -102,7 +102,7 @@ export function evaluate(ctx) {
 // ---------------------------------------------------------------- cue timing: persistence, spacing, one thing at a time, praise
 
 export const CHAT = { quiet: [40, 12], normal: [18, 6], chatty: [9, 3] };
-const PRAISE = ["Better. That's it.", "Good, that's the one.", "Yes, much better.", "That's it, hold that."];
+export const PRAISE = ["Better. That's it.", "Good, that's the one.", "Yes, much better.", "That's it, hold that."];
 export class CueEngine {
   constructor(level = "normal") { this.level = level; this.state = {}; this.lastT = -1e9; this.lastN = -1e3; this.on = null; this.pi = 0; }
   gap(t, n, k = 1) { const [s, m] = CHAT[this.level]; return t - this.lastT >= s * k && n - this.lastN >= m * k; }
@@ -184,7 +184,7 @@ export function debrief(strokes) {
 
 // ---------------------------------------------------------------- motivation
 
-const DRIVE = ["Sit up, breathe out, and drive. Next ten are yours.", "Tired is where the work happens. Long and strong.", "Find the rhythm and let the boat run. You've got this.", "Ten strokes, all legs. Go!", "Strong catch, clean finish. Stroke by stroke.", "Relax the shoulders, keep the power on. Stay with it.", "This is the bit that makes you faster. Keep pushing."];
+export const DRIVE = ["Sit up, breathe out, and drive. Next ten are yours.", "Tired is where the work happens. Long and strong.", "Find the rhythm and let the boat run. You've got this.", "Ten strokes, all legs. Go!", "Strong catch, clean finish. Stroke by stroke.", "Relax the shoulders, keep the power on. Stay with it.", "This is the bit that makes you faster. Keep pushing."];
 let di = 0;
 export function motivate({ strokes, remaining, split, dist }) {
   const facts = [], now = median(fin(strokes.slice(-8).map(x => x.split)));
