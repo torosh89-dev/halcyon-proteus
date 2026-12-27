@@ -21,6 +21,12 @@ After the first open it works with no signal. After any change, run `npm run bui
 - Tap any of the four small numbers to change what it shows. The padlock blocks splashes.
 - Turn the phone sideways for the landscape layout.
 
+## Look and intro
+
+Everything comes from the logo intro, `media/intro.mp4`: paper, one ink, round lettering, and the figures, which were traced from the film into `js/art.js`. The intro plays each time the app opens, and its last drop of ink becomes the Start button. iPhones only allow sound after a tap, so it opens silent with a Sound on button. Settings > Opening turns it off or plays it with sound.
+
+The lettering is Fredoka (SIL Open Font License, `media/fredoka-OFL.txt`). `figures.woff2` is its digits at one fixed width, so live numbers don't jump.
+
 ## Hal's voice
 
 Hal speaks with recorded phrases made by the free Kokoro voice model (`bm_george`, Apache 2.0). They download once, on the first open, and then work with no signal. Settings > Hal shows the progress. Until they are saved, or for a line with no recording, the phone's own voice speaks.
@@ -42,6 +48,7 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 |---|---|
 | `js/signal.js` | Stroke detector, GPS, simulator |
 | `js/hal.js` | Coaching rules, cue timing, knowledge, voice commands |
+| `js/intro.js`, `js/art.js` | Logo intro; figures, wordmark and how they change shape |
 | `js/script.js` | Splits Hal's lines into phrases, and lists every phrase to record |
 | `js/voice.js`, `voice/` | Plays the recordings, joined up |
 | `js/session.js` | One outing: pieces, laps, splits, Hal's answers |

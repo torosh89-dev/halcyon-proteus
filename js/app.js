@@ -4,6 +4,8 @@ import * as H from "./hal.js";
 import { Session, amountText } from "./session.js";
 import * as S from "./store.js";
 import * as V from "./voice.js";
+import { art, figure, morph } from "./art.js";
+import { playIntro, skipIntro } from "./intro.js";
 
 const { settings: cfg, keep } = S, { fmtSplit, fmtTime } = H;
 const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
@@ -13,8 +15,6 @@ const nf = (v, d = 0) => Number.isFinite(v) && v !== null ? v.toFixed(d) : "–"
 const sp = v => v == null || !Number.isFinite(v) ? "–" : fmtSplit(v);
 const svg = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const I = { play: svg('<path d="M8 5l11 7-11 7z" fill="currentColor"/>'), pause: svg('<path d="M8 5v14M16 5v14"/>'), flag: svg('<path d="M6 21V4h11l-2 4 2 4H6"/>'), next: svg('<path d="M4 7h10a5 5 0 0 1 0 10H6M9 13l-4 4 4 4"/>'), mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'), lock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'), sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600 19 19M19 5l-1.400 1.400M6.400 17.600 5 19"/>'), voice: svg('<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>') };
-// A kingfisher (the halcyon) mid-dive.
-const MARK = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M4 74 46 32 60 46Z" fill="#eef7f8"/><path d="M46 32A24 24 0 0 1 88 32V46H60Z" fill="#45bfec"/><path d="M60 46H88A42 42 0 0 1 46 88V60Z" fill="#ff8a1f"/></svg>';
 let toastT; const toast = t => { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove("on"), 4200); };
 
 // ---------------------------------------------------------------- sheet
@@ -80,7 +80,7 @@ const wName = w => !w?.kind ? "Just row" : `${w.reps > 1 ? `${w.reps} × ` : ""}
 const wHow = w => !w?.kind ? "Split, rate and distance. Hal coaches." : [w.reps > 1 && w.rest ? `${amountText("time", w.rest)} rest` : "", w.rate ? `rate ${w.rate}` : "", w.split ? `split ${fmtSplit(w.split).slice(0, -2)}` : "", w.standing ? "standing start" : "rolling start"].filter(Boolean).join(", ");
 const same = (a, b) => wName(a) === wName(b) && (a?.rest || 0) === (b?.rest || 0) && (a?.rate || 0) === (b?.rate || 0);
 
-let tab = "row", sessions = [];
+let tab = "row", sessions = []; const FIG = { row: "bird", log: "snake", hal: "proteus", set: "seal" };
 const view = $("#view");
 const dayKey = d => { d = new Date(d); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 
@@ -89,19 +89,19 @@ const TABS = {
     const w = cfg.workout, real = sessions.filter(s => s.source !== "sim"), days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; });
     const m = days.map(d => real.filter(s => dayKey(s.date) === dayKey(d)).reduce((a, s) => a + s.dist, 0)), top = Math.max(...m, 1), sum = m.reduce((a, b) => a + b, 0);
     const ios = /iPhone|iPad/.test(navigator.userAgent), app = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
-    view.innerHTML = `<header class="brand">${MARK}<h1 style="font:inherit">Halcyon Proteus</h1><button data-a="sim">Simulated row</button></header>
-      <div class="unit"><div class="plate"><span>Halcyon Proteus</span><span class="grille" aria-hidden="true">${"<i></i>".repeat(7)}</span></div>
-        <button class="face" data-a="build" aria-label="Change workout. ${esc(wName(w))}"><span class="top"><span id="gps">${gpsText()}</span><span>${cfg.voice ? "Hal on" : "Hal muted"}</span></span>
-          <div class="what">${wName(w)}</div><div class="how">${wHow(w)}</div><div class="foot"><span>Change workout</span><span aria-hidden="true">›</span></div></button></div>
-      <button class="btn go" data-a="start">Start</button>
+    view.innerHTML = `<header class="brand"><h1 aria-label="Proteus by Halcyon">${art("word")}${art("by")}</h1><button data-a="sim">Simulated row</button></header>
+      ${figure("bird", 1)}
+      <button class="face" data-a="build" aria-label="Change workout. ${esc(wName(w))}"><span class="what">${wName(w)}</span><span class="how">${wHow(w)}</span><span class="edit">Change workout</span></button>
+      <button class="drop" id="start" data-a="start"><span>Start</span></button>
+      <p class="ready"><span id="gps">${gpsText()}</span><span>${cfg.voice ? "Hal is on" : "Hal is muted"}</span></p>
       <h2>Workouts</h2><div class="chips">${PRESETS.map((p, i) => `<button class="chip" data-p="${i}" aria-pressed="${same(p, w)}">${wName(p)}</button>`).join("")}</div>
-      <h2>Last seven days</h2><p class="mute" style="margin:-6px auto 12px">${sum ? `${km(sum)} rowed` : "Your metres will show here after your first row."}</p>
-      ${sum ? `<div class="week">${days.map((d, i) => `<div class="${m[i] ? "on" : ""} ${i === 6 ? "today" : ""}"><i style="height:${Math.round(m[i] / top * 80)}px"></i>${d.toLocaleDateString("en-GB", { weekday: "short" })}</div>`).join("")}</div>` : ""}
+      <h2>Last seven days</h2><p class="mute" style="margin:-4px auto 12px">${sum ? `${km(sum)} rowed. The bigger the drop, the further you went.` : "Each day you row leaves a drop of ink here."}</p>
+      <div class="week">${days.map((d, i) => `<div class="${m[i] ? "on" : ""} ${i === 6 ? "today" : ""}" aria-label="${d.toLocaleDateString("en-GB", { weekday: "long" })}: ${km(m[i])}"><span><i style="width:${m[i] ? Math.max(20, Math.sqrt(m[i] / top) * 100).toFixed(0) : 14}%"></i></span>${d.toLocaleDateString("en-GB", { weekday: "short" })}</div>`).join("")}</div>
       ${ios && !app ? `<h2>Put it on your Home Screen</h2><p class="mute">In Safari, tap Share, then Add to Home Screen. It then opens full screen and works with no signal.</p>` : ""}`;
   },
   log() {
     const real = sessions.filter(s => s.source !== "sim"), d = real.reduce((a, s) => a + s.dist, 0), t = real.reduce((a, s) => a + s.time, 0);
-    view.innerHTML = `<h1>Log</h1>${sessions.length ? `<div class="tot"><div><b>${km(d)}</b><span>total</span></div><div><b>${Math.floor(t / 3600)}h ${Math.floor(t / 60) % 60}m</b><span>on the water</span></div><div><b>${real.length}</b><span>${real.length === 1 ? "outing" : "outings"}</span></div></div>
+    view.innerHTML = `<header class="top"><h1>Log</h1>${figure("snake")}</header>${sessions.length ? `<div class="tot"><div><b>${km(d)}</b><span>total</span></div><div><b>${Math.floor(t / 3600)}h ${Math.floor(t / 60) % 60}m</b><span>on the water</span></div><div><b>${real.length}</b><span>${real.length === 1 ? "outing" : "outings"}</span></div></div>
       <div style="margin-top:20px">${sessions.map(s => `<button class="sess" data-s="${esc(s.id)}"><span><b>${km(s.dist)}</b>${s.source === "sim" ? '<span class="tag">Simulated</span>' : s.source === "unit" ? '<span class="tag">Unit</span>' : ""}</span><span><b class="num">${sp(s.avgSplit)}</b></span><span class="mute">${new Date(s.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${fmtTime(s.time)}</span><span class="mute">rate ${nf(s.avgRate)}</span></button>`).join("")}</div>`
       : `<p class="mute" style="margin-top:12px">No outings yet. Finish a row and it lands here with its route, splits and Hal's debrief.</p>`}
       <h2>From your Proteus unit</h2><p class="mute">Open a session's strokes.csv to see it here, with the camera's technique analysis.</p>
@@ -112,7 +112,7 @@ const TABS = {
     };
   },
   hal() {
-    view.innerHTML = `<h1>Hal</h1><p class="mute" style="margin-top:6px">Your coach and cox. Ask about technique here; on the water, press Talk.</p>
+    view.innerHTML = `<header class="top"><div><h1>Hal</h1><p class="mute">Your coach and cox. Ask about technique here; on the water, press Talk.</p></div>${figure("proteus")}</header>
       <form class="ask"><input id="q" placeholder="Why does the boat check?" enterkeyhint="send" autocomplete="off" aria-label="Question for Hal"><button>Ask</button></form><div id="ans" aria-live="polite"></div>
       <h2>Technique</h2><div class="group">${Object.values(H.TOPICS).map(t => `<button class="item" data-t="${t.key}"><b>${t.title[0].toUpperCase() + t.title.slice(1)}</b><span class="mute" aria-hidden="true">›</span></button>`).join("")}</div>`;
     $(".ask").onsubmit = e => { e.preventDefault(); const q = $("#q").value.trim(); if (q) reply(H.answer(q)); $("#q").blur(); };
@@ -120,18 +120,19 @@ const TABS = {
   set() {
     const sw = (k, t, d) => `<button class="item" role="switch" aria-checked="${!!cfg[k]}" data-sw="${k}"><span><b>${t}</b><small>${d}</small></span><span class="sw"></span></button>`;
     const seg = (k, t, o) => `<div class="item"><b>${t}</b><div class="seg">${o.map(([v, l]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${String(cfg[k]) === String(v)}">${l}</button>`).join("")}</div></div>`;
-    view.innerHTML = `<h1>Settings</h1><h2>Screen</h2><div class="group">${seg("theme", "Display", [["day", "Daylight"], ["night", "Night"]])}${seg("window", "Split average", [[3, "3 s"], [6, "6 s"], [10, "10 s"]])}</div>
+    view.innerHTML = `<header class="top"><h1>Settings</h1>${figure("seal")}</header><h2>Screen</h2><div class="group">${seg("theme", "Display", [["day", "Daylight"], ["night", "Night"]])}${seg("window", "Split average", [[3, "3 s"], [6, "6 s"], [10, "10 s"]])}</div>
       <h2>Hal</h2><div class="group">${sw("voice", "Spoken coaching", `<span id="vstate">${voiceText()}</span>`)}${seg("chat", "Cues", [["quiet", "Few"], ["normal", "Some"], ["chatty", "Many"]])}${sw("autoExplain", "Explain at rest", "When a cue isn't working, Hal goes deeper once you paddle")}${seg("callEvery", "Call split and rate<small>Every so many strokes</small>", [[0, "Off"], [30, "30"], [60, "60"]])}</div>
+      <h2>Opening</h2><div class="group">${sw("intro", "Logo intro", "Plays each time you open the app")}<button class="item" data-a="intro"><span><b>Play it now</b><small>With sound</small></span><span class="mute" aria-hidden="true">›</span></button></div>
       <h2>Mounting your phone</h2><p class="mute">Fix it firmly to the boat, at any angle, in a waterproof case. Stroke rate comes from the boat's movement, so a loose phone or a pocket gives poor readings. Hal finds the bow direction in your first few strokes.</p>
       <h2>Good to know</h2><p class="mute">Keep the app open while you row: iPhones stop GPS for web apps when the screen locks, so Proteus keeps the screen on. Technique cues about your body need the unit's camera. On the phone alone, Hal coaches rate, split, rhythm and slide control.</p><p class="mute" style="margin-top:10px">Your sessions stay on this phone. Export the ones you want to keep from the Log.</p>`;
   },
 };
 const reply = a => { $("#ans").innerHTML = `<div class="ans">${(a ?? ["I don't know that one. Try the catch, the slide, rate, breathing or boat check."]).map(x => `<p>${esc(x)}</p>`).join("")}</div>`; };
 function render() { TABS[tab](); $$("#tabs button").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")); }
-$("#tabs").onclick = e => { const t = e.target.closest("button")?.dataset.tab; if (t) { tab = t; render(); view.scrollTop = 0; } };
+$("#tabs").onclick = e => { const t = e.target.closest("button")?.dataset.tab; if (t) { const was = FIG[tab]; tab = t; render(); view.scrollTop = 0; morph($(".fig", view), was); } };
 view.onclick = e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.a === "start") start(false); if (d.a === "sim") start(true); if (d.a === "build") builder();
+  if (d.a === "start") start(false); if (d.a === "sim") start(true); if (d.a === "build") builder(); if (d.a === "intro") { V.hush(); tab = "row"; playIntro(); render(); view.scrollTop = 0; }
   if (d.p) { const p = PRESETS[d.p]; keep({ workout: p.kind ? { ...p } : null }); const x = $(".chips").scrollLeft, y = view.scrollTop; render(); $(".chips").scrollLeft = x; view.scrollTop = y; }
   if (d.s) showSession(d.s);
   if (d.t) { const t = H.TOPICS[d.t]; reply([...t.why, `The fix: ${t.fix}`, t.drill]); view.scrollTo({ top: 0, behavior: "smooth" }); }
@@ -244,9 +245,9 @@ function paint() {
   $$("[data-f]", box).forEach((b, i) => { const [, fn, u] = FIELDS[cfg.fields[i]], v = $(".val", b), t = String(fn(s)); if (v.dataset.t !== t) { v.dataset.t = t; v.innerHTML = `${esc(t)}${u ? ` <span style="font-size:.5em;letter-spacing:0;font-weight:700">${u}</span>` : ""}`; } });
   if (live.curveN !== s.strokes.length && s.curves.length) {
     live.curveN = s.strokes.length; const c = s.curves.at(-1), avg = c.map((_, i) => H.mean(s.curves.map(x => x[i]))), lo = Math.min(...c, ...avg) - .3, hi = Math.max(...c, ...avg) + .3, z = 60 + lo / (hi - lo) * 60, p = curvePath(c, lo, hi);
-    const zero = `<path d="M0 ${z}H100" stroke="var(--lmute)" stroke-width="1.500" vector-effect="non-scaling-stroke"/>`, line = `<path d="${p}" fill="none" stroke="var(--link)" stroke-width="4" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+    const zero = `<path d="M0 ${z}H100" stroke="var(--lmute)" stroke-width="1.500" vector-effect="non-scaling-stroke"/>`, line = `<path d="${p}" fill="none" stroke="var(--link)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
     const m = $("#l-mini", box), g = $("#l-curve", box); for (const e of [m, g]) e.setAttribute("viewBox", "0 -2 100 64");
-    m.innerHTML = zero + line; g.innerHTML = `<path d="${p}L100 ${z}L0 ${z}Z" fill="var(--link)" opacity=".13"/>${zero}<path d="${curvePath(avg, lo, hi)}" fill="none" stroke="var(--lmute)" stroke-width="2.500" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"/>${line}`;
+    m.innerHTML = zero + line; g.innerHTML = `<path d="${p}L100 ${z}L0 ${z}Z" fill="var(--link)" opacity=".13"/>${zero}<path d="${curvePath(avg, lo, hi)}" fill="none" stroke="var(--lmute)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 8" vector-effect="non-scaling-stroke"/>${line}`;
   }
   put("#l-chk", nf(s.last?.check, 1)); put("#l-drv", s.last ? `${nf(s.last.drive, 2)}s` : "–"); put("#l-rec", s.last ? `${nf(s.last.rec, 2)}s` : "–");
   paintPiece(s);
@@ -323,9 +324,9 @@ function showSession(id) {
   const s = sessions.find(x => x.id === id); if (!s) return; shown = s;
   const st = (v, l) => `<div><b class="num">${v}</b><span>${l}</span></div>`, tech = s.strokes.filter(x => x.tech), med = k => H.median(tech.map(x => x.tech[k]).filter(Number.isFinite));
   const best = s.splits.length > 1 ? Math.min(...s.splits.filter(x => x.len >= 499).map(x => x.split)) : null, d = s.debrief;
-  detail.innerHTML = `<button class="back" data-a="back">‹ Log</button><h1>${km(s.dist)}</h1><p class="mute" style="margin-top:4px">${new Date(s.date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${s.source === "sim" ? ". Simulated, so it doesn't count in your totals." : s.source === "unit" ? ". From your Proteus unit." : `, ${new Date(s.date).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`}</p>
+  detail.innerHTML = `<button class="back" data-a="back">‹ Log</button><header class="top"><div><h1>${km(s.dist)}</h1><p class="mute">${new Date(s.date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${s.source === "sim" ? ". Simulated, so it doesn't count in your totals." : s.source === "unit" ? ". From your Proteus unit." : `, ${new Date(s.date).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`}</p></div>${figure("lion")}</header>
     <div class="stats">${st(sp(s.avgSplit), "average split")}${st(nf(s.avgRate, 1), "average rate")}${st(fmtTime(s.time), "time")}${st(sp(s.best), "best 500 m")}${st(nf(s.avgDps, 1), "m per stroke")}${st(s.strokes.length, "strokes")}</div>
-    ${s.track.length > 10 ? `<h2>Route</h2><svg class="plot" id="map" role="img" aria-label="Route, brighter where you were faster"></svg><p class="mute small" style="margin-top:6px">Blue is slower, orange is faster.</p>` : ""}
+    ${s.track.length > 10 ? `<h2>Route</h2><svg class="plot" id="map" role="img" aria-label="Route, a heavier line where you were faster"></svg><p class="mute small" style="margin-top:6px">The ink runs heavier where you were faster.</p>` : ""}
     ${s.strokes.length > 5 ? `<h2>Split and rate</h2><div class="read num" id="read"></div><svg class="plot" id="chart" role="img" aria-label="Split and stroke rate by distance"></svg>` : ""}
     <h2>Hal's debrief</h2><div class="said">${d.good.map(x => `<p>${esc(x)}</p>`).join("")}${d.work.map(w => `<div><p><b>${esc(w.title)}</b></p><p>${esc(w.evidence)} Seen in ${Math.round(w.share * 100)}% of the session.</p><p class="mute">${esc(w.why)}</p><p>The fix: ${esc(w.fix)} ${esc(w.drill)}</p></div>`).join("") || (s.strokes.length < 20 ? "<p>Row at least 20 strokes and I'll have something useful to say.</p>" : "<p>No consistent faults. Keep doing exactly that.</p>")}${(s.notes ?? []).length ? `<div><p><b>Questions to look up</b></p>${s.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div>` : ""}</div>
     ${tech.length > 5 ? `<h2>Drive sequence</h2><div class="seq">${[["Legs", 0, med("legs")], ["Body", med("body"), 1], ["Arms", med("arms"), 1]].map(([n, a, b]) => `<span>${n}</span><div><i style="left:${(a * 100).toFixed(0)}%;width:${((Math.min(b, 1) - a) * 100).toFixed(0)}%"></i></div>`).join("")}</div><p class="mute small" style="margin-top:8px">When each part moves, from catch to finish. From the unit's camera, ${tech.length} strokes.</p>` : ""}
@@ -336,28 +337,27 @@ function showSession(id) {
     ${s.talk.length ? `<h2>What was said</h2><ol class="talk">${s.talk.map(x => `<li><time>${fmtTime(x.el)}</time><span class="${x.kind === "you" ? "you" : ""}">${esc(x.text)}</span></li>`).join("")}</ol>` : ""}
     ${PREVIEW ? "" : `<h2>Export</h2><div class="row">${s.source === "phone" && s.track.length > 1 ? '<button class="btn" data-a="tcx">TCX for Strava</button>' : ""}<button class="btn" data-a="csv">CSV</button></div>`}
     <button class="btn danger" data-a="del" style="margin-top:14px">Delete session</button>`;
-  detail.hidden = false; detail.scrollTop = 0; ro?.disconnect(); ro = new ResizeObserver(charts); ro.observe(detail);
+  detail.hidden = false; detail.scrollTop = 0; morph($(".fig", detail), "snake"); ro?.disconnect(); ro = new ResizeObserver(charts); ro.observe(detail);
 }
 
-const mix = f => { const a = [69, 191, 236], b = [255, 138, 31]; return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * f)).join()})`; };
 function charts() {
   const s = shown, map = $("#map", detail), ch = $("#chart", detail), cv = $("#curve", detail);
   if (map) {
     const W = map.clientWidth, HH = 190, t = s.track, k = Math.cos(t[0][1] * Math.PI / 180), xs = t.map(p => p[2] * k), ys = t.map(p => -p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0, q = Math.min((W - 24) / (w || 1e-6), (HH - 24) / (h || 1e-6));
     const X = i => 12 + (xs[i] - x0) * q + (W - 24 - w * q) / 2, Y = i => 12 + (ys[i] - y0) * q + (HH - 24 - h * q) / 2, v = t.map(p => p[3]).filter(x => x > 1).sort((a, b) => a - b), lo = v[Math.floor(v.length * .05)] ?? 0, hi = v[Math.floor(v.length * .95)] ?? 1, n = Math.max(1, Math.floor(t.length / 260)); let o = "";
-    for (let i = 0; i + 1 < t.length; i += n) { const j = Math.min(i + n, t.length - 1); o += `<path d="M${X(i).toFixed(1)} ${Y(i).toFixed(1)}L${X(j).toFixed(1)} ${Y(j).toFixed(1)}" stroke="${mix(Math.min(1, Math.max(0, (t[i][3] - lo) / (hi - lo || 1))))}"/>`; }
-    map.setAttribute("viewBox", `0 0 ${W} ${HH}`); map.style.height = `${HH}px`; map.innerHTML = `<g stroke-width="6" stroke-linecap="round">${o}</g><circle cx="${X(0)}" cy="${Y(0)}" r="6" fill="var(--water)" stroke="var(--ink)" stroke-width="3"/>`;
+    for (let i = 0; i + 1 < t.length; i += n) { const j = Math.min(i + n, t.length - 1); o += `<path d="M${X(i).toFixed(1)} ${Y(i).toFixed(1)}L${X(j).toFixed(1)} ${Y(j).toFixed(1)}" stroke-width="${(2 + 8 * Math.min(1, Math.max(0, (t[i][3] - lo) / (hi - lo || 1)))).toFixed(1)}"/>`; }
+    map.setAttribute("viewBox", `0 0 ${W} ${HH}`); map.style.height = `${HH}px`; map.innerHTML = `<g stroke="var(--ink)" stroke-linecap="round">${o}</g><circle cx="${X(0)}" cy="${Y(0)}" r="7" fill="var(--paper)" stroke="var(--ink)" stroke-width="3"/>`;
   }
-  if (cv) { const c = s.curve, lo = Math.min(...c) - .3, hi = Math.max(...c) + .3, z = 112 + lo / (hi - lo) * 112, p = curvePath(c, lo, hi, 340, 112); cv.innerHTML = `<path d="${p}L340 ${z}L0 ${z}Z" fill="var(--blue)" opacity=".2"/><path d="M0 ${z}H340" stroke="var(--line)" stroke-width="1.500"/><path d="${p}" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linejoin="round"/><text x="0" y="130">Catch</text><text x="340" y="130" text-anchor="end">Next catch</text>`; }
+  if (cv) { const c = s.curve, lo = Math.min(...c) - .3, hi = Math.max(...c) + .3, z = 112 + lo / (hi - lo) * 112, p = curvePath(c, lo, hi, 340, 112); cv.innerHTML = `<path d="${p}L340 ${z}L0 ${z}Z" fill="var(--ink)" opacity=".12"/><path d="M0 ${z}H340" stroke="var(--line)" stroke-width="1.500"/><path d="${p}" fill="none" stroke="var(--ink)" stroke-width="4" stroke-linejoin="round"/><text x="0" y="130">Catch</text><text x="340" y="130" text-anchor="end">Next catch</text>`; }
   if (ch) {
-    const pts = s.strokes.filter(x => x.split && x.split < 240), W = ch.clientWidth, A = 120, B = 70, gap = 26, L = 42, Hh = A + gap + B + 22; if (pts.length < 3) return void ch.remove();
+    const pts = s.strokes.filter(x => x.split && x.split < 240), W = ch.clientWidth, A = 120, B = 70, gap = 44, top = 24, L = 42, Hh = A + gap + B + 22; if (pts.length < 3) return void ch.remove();
     const X = d => L + d / s.dist * (W - L), q = (a, f) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * f)], sv = pts.map(p => p.split), rv = s.strokes.map(p => p.rate).filter(Boolean);
     const s0 = Math.floor(Math.min(...sv) / 5) * 5, s1 = Math.max(s0 + 10, Math.ceil(q(sv, .95) / 5) * 5), r0 = Math.floor(q(rv, .03) / 2) * 2 - 2, r1 = Math.ceil(Math.max(...rv) / 2) * 2 + 2, Ys = v => (Math.min(v, s1) - s0) / (s1 - s0) * A, Yr = v => A + gap + B - (Math.max(v, r0) - r0) / (r1 - r0) * B;
     const path = (a, f) => a.map((p, i) => `${i ? "L" : "M"}${X(p.dist).toFixed(1)} ${f(p).toFixed(1)}`).join(""), grid = (y, t) => `<path d="M${L} ${y}H${W}" stroke="var(--line)"/><text x="0" y="${y + 5}">${t}</text>`;
-    ch.setAttribute("viewBox", `0 0 ${W} ${Hh}`); ch.style.height = `${Hh}px`;
-    ch.innerHTML = grid(0, fmtSplit(s0).slice(0, -2)) + grid(A, fmtSplit(s1).slice(0, -2)) + grid(A + gap, r1) + grid(A + gap + B, r0) + `<path d="${path(pts, p => Ys(p.split))}" fill="none" stroke="var(--orange)" stroke-width="2.500" stroke-linejoin="round"/><path d="${path(s.strokes, p => Yr(p.rate))}" fill="none" stroke="var(--blue)" stroke-width="2.500" stroke-linejoin="round"/><text x="${L}" y="${Hh - 2}">0 m</text><text x="${W}" y="${Hh - 2}" text-anchor="end">${km(s.dist)}</text><path id="hair" stroke="var(--ink)" stroke-width="1.500"/>`;
-    const rd = $("#read", detail), rest = () => { rd.innerHTML = `<span class="a">Split</span><span class="b">Rate</span><span class="mute" style="font-weight:500">Slide along to read</span>`; $("#hair", ch).setAttribute("d", ""); }; rest();
-    ch.onpointermove = ch.onpointerdown = e => { const d = (e.clientX - ch.getBoundingClientRect().left - L) / (W - L) * s.dist, p = pts.reduce((a, b) => Math.abs(b.dist - d) < Math.abs(a.dist - d) ? b : a); $("#hair", ch).setAttribute("d", `M${X(p.dist)} 0V${A + gap + B}`); rd.innerHTML = `<span class="a">${sp(p.split)}</span><span class="b">${nf(p.rate, 1)} spm</span><span class="mute">${Math.round(p.dist)} m</span>`; };
+    ch.setAttribute("viewBox", `0 ${-top} ${W} ${Hh + top}`); ch.style.height = `${Hh + top}px`;
+    ch.innerHTML = `<text class="k" x="${L}" y="-9">Split</text><text class="k" x="${L}" y="${A + gap - 9}">Rate</text>` + grid(0, fmtSplit(s0).slice(0, -2)) + grid(A, fmtSplit(s1).slice(0, -2)) + grid(A + gap, r1) + grid(A + gap + B, r0) + `<path d="${path(pts, p => Ys(p.split))}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/><path d="${path(s.strokes, p => Yr(p.rate))}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/><text x="${L}" y="${Hh - 2}">0 m</text><text x="${W}" y="${Hh - 2}" text-anchor="end">${km(s.dist)}</text><path id="hair" stroke="var(--ink)" stroke-width="1.500"/>`;
+    const rd = $("#read", detail), rest = () => { rd.innerHTML = `<span class="mute">Slide along to read</span>`; $("#hair", ch).setAttribute("d", ""); }; rest();
+    ch.onpointermove = ch.onpointerdown = e => { const d = (e.clientX - ch.getBoundingClientRect().left - L) / (W - L) * s.dist, p = pts.reduce((a, b) => Math.abs(b.dist - d) < Math.abs(a.dist - d) ? b : a); $("#hair", ch).setAttribute("d", `M${X(p.dist)} 0V${A + gap + B}`); rd.innerHTML = `<span>${sp(p.split)}</span><span>${nf(p.rate, 1)} spm</span><span class="mute">${Math.round(p.dist)} m</span>`; };
     ch.onpointerleave = rest;
   }
 }
@@ -379,10 +379,10 @@ detail.onclick = async e => {
 
 // ---------------------------------------------------------------- boot
 
-render();
+render(); const opening = cfg.intro && !PREVIEW ? playIntro() : skipIntro();
 S.allSessions().then(async a => {
   sessions = a; const cut = await S.readLive().catch(() => null);
-  if (cut) { await S.saveSession(cut); await S.clearLive(); sessions = await S.allSessions(); toast("Your last row was cut off. It's saved in the Log."); }
+  if (cut) { await S.saveSession(cut); await S.clearLive(); sessions = await S.allSessions(); render(); await opening; toast("Your last row was cut off. It's saved in the Log."); }
   if (!live) render();
 }).catch(() => {});
 if (cfg.gps) watchGPS();
