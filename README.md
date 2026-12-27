@@ -29,7 +29,7 @@ The lettering is Fredoka (SIL Open Font License, `media/fredoka-OFL.txt`). `figu
 
 ## Hal's voice
 
-Hal speaks with recorded phrases made by the free Kokoro voice model (`bm_george`, Apache 2.0). They download once, on the first open, and then work with no signal. Settings > Hal shows the progress. Until they are saved, or for a line with no recording, the phone's own voice speaks.
+Hal speaks with recorded phrases made by the free Kokoro voice model (`bm_fable`, Apache 2.0). They download once, on the first open, and then work with no signal. Settings > Hal shows the progress. Until they are saved, or for a line with no recording, the phone's own voice speaks.
 
 If you change what Hal says, `npm test` names any phrase that has no recording. `tools/record-voice.mjs` records the missing ones; its first lines say how.
 

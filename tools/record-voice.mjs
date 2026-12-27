@@ -1,10 +1,10 @@
 // Records Hal's phrases with the free Kokoro voice model and packs them into voice/hal.bin + voice/hal.json.
-// Usage:  node tools/record-voice.mjs <work folder> [--voice bm_george] [--limit N] [--lines "a line|another line"] [--shard 1/4] [--no-pack]
+// Usage:  node tools/record-voice.mjs <work folder> [--voice bm_fable] [--limit N] [--lines "a line|another line"] [--shard 1/4] [--no-pack]
 // The work folder needs:  npm install kokoro-js@1.2.1 @breezystack/lamejs@1.2.7   (keep it outside the app)
 // Safe to stop and restart: finished phrases are kept in the work folder.
 import { pathToFileURL } from "node:url"; import { createHash } from "node:crypto"; import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"; import { join, resolve } from "node:path"; import os from "node:os";
 import { catalogue, phrases, reading } from "../js/script.js";
-const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(`--${n}`); return i < 0 ? d : args[i + 1]; }, work = resolve(args[0] ?? "."), voice = opt("voice", "bm_george"), RATE = 24000, KBPS = 40;
+const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(`--${n}`); return i < 0 ? d : args[i + 1]; }, work = resolve(args[0] ?? "."), voice = opt("voice", "bm_fable"), RATE = 24000, KBPS = 40;
 const load = f => import(pathToFileURL(join(work, "node_modules", f)).href);
 const dir = join(work, "clips", voice); mkdirSync(dir, { recursive: true });
 const file = p => join(dir, `${createHash("sha256").update(reading(p) + (/[a-z0-9]$/.test(p) ? "~" : "")).digest("hex").slice(0, 20)}.mp3`);
