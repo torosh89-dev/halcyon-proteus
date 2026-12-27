@@ -3,11 +3,11 @@
 // The work folder needs:  npm install kokoro-js@1.2.1 @breezystack/lamejs@1.2.7   (keep it outside the app)
 // Safe to stop and restart: finished phrases are kept in the work folder.
 import { pathToFileURL } from "node:url"; import { createHash } from "node:crypto"; import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"; import { join, resolve } from "node:path"; import os from "node:os";
-import { catalogue, phrases, reading } from "../js/script.js";
+import { catalogue, pace, phrases, reading } from "../js/script.js";
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(`--${n}`); return i < 0 ? d : args[i + 1]; }, work = resolve(args[0] ?? "."), voice = opt("voice", "bm_fable"), RATE = 24000, KBPS = 40;
 const load = f => import(pathToFileURL(join(work, "node_modules", f)).href);
 const dir = join(work, "clips", voice); mkdirSync(dir, { recursive: true });
-const file = p => join(dir, `${createHash("sha256").update(reading(p) + (/[a-z0-9]$/.test(p) ? "~" : "")).digest("hex").slice(0, 20)}.mp3`);
+const file = p => join(dir, `${createHash("sha256").update(reading(p) + (/[a-z0-9]$/.test(p) ? "~" : "") + (pace(p) === 1 ? "" : `@${pace(p)}`)).digest("hex").slice(0, 20)}.mp3`);
 const all = catalogue(), lines = opt("lines"), wanted = lines ? [...new Set(lines.split("|").flatMap(phrases))] : all.slice(0, +opt("limit", all.length));
 const [part, of] = opt("shard", "1/1").split("/").map(Number), todo = wanted.filter((p, i) => i % of === part - 1 && !existsSync(file(p)));
 if (todo.length) {
@@ -15,7 +15,7 @@ if (todo.length) {
   const { KokoroTTS } = await load("kokoro-js/dist/kokoro.js"), { Mp3Encoder: Mp3 } = await load("@breezystack/lamejs/dist/lamejs.js");
   const tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: "fp32", device: "cpu" }), t0 = Date.now(); let n = 0;
   for (const p of todo) {
-    const a = (await tts.generate(reading(p), { voice })).audio; let pk = 0, s = 0, e = a.length - 1; for (const x of a) pk = Math.max(pk, Math.abs(x)); if (pk < 0.05) throw new Error(`silent recording: ${p}`);
+    const a = (await tts.generate(reading(p), { voice, speed: pace(p) })).audio; let pk = 0, s = 0, e = a.length - 1; for (const x of a) pk = Math.max(pk, Math.abs(x)); if (pk < 0.05) throw new Error(`silent recording: ${p}`);
     while (Math.abs(a[s]) < pk * 0.02) s++; while (Math.abs(a[e]) < pk * 0.02) e--; s = Math.max(0, s - 480); e = Math.min(a.length, e + 1200);
     let sq = 0, m = 0; for (let i = s; i < e; i++) if (Math.abs(a[i]) > pk * 0.1) { sq += a[i] ** 2; m++; } const gain = Math.min(0.16 / Math.sqrt(sq / m), 0.95 / pk);      // even loudness, no clipping
     const pcm = new Int16Array(e - s); for (let i = s; i < e; i++) pcm[i - s] = a[i] * gain * 32767;

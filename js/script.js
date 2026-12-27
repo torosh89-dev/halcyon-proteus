@@ -74,5 +74,9 @@ export function catalogue() {
 
 const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" "), TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 const words = n => n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : "") : n < 1000 ? `${ONES[Math.floor(n / 100)]} hundred${n % 100 ? ` and ${words(n % 100)}` : ""}` : n % 1000 ? `${ONES[Math.floor(n / 1000)]} thousand ${words(n % 1000)}` : `${words(n / 1000)} thousand`;
+// Phrases the voice blurs when read as written: a lone "four" comes out as "sore".
+const CLEARER = { "4.": "And four.", "4,": "And four.", "hold the split.": "Hold the split" };
+/** Read these a little slower. */
+export const pace = p => p === "4." || p === "4," ? 0.85 : 1;
 /** What the voice model is asked to read. */
-export const reading = p => { const t = p.replace(/^1500 to go/, "fifteen hundred to go").replace(/(\d+)\.(\d)/g, (_, a, b) => `${words(+a)} point ${ONES[b]}`).replace(/\d+/g, n => words(+n)).replace(/\bgps\b/g, "G P S").replace(/\bi\b/g, "I"); return t[0].toUpperCase() + t.slice(1); };
+export const reading = p => { if (CLEARER[p]) return CLEARER[p]; const t = p.replace(/^1500 to go/, "fifteen hundred to go").replace(/(\d+)\.(\d)/g, (_, a, b) => `${words(+a)} point ${ONES[b]}`).replace(/\d+/g, n => words(+n)).replace(/\bgps\b/g, "G P S").replace(/\bi\b/g, "I"); return t[0].toUpperCase() + t.slice(1); };
