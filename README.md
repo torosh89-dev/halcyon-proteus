@@ -2,6 +2,8 @@
 
 The Proteus speedcoach as a phone app: split and distance from GPS, stroke rate from the phone's accelerometer, workouts, and Hal. The stroke detector, GPS tracker, cue engine, coaching knowledge and voice commands are ported from the unit's code in `Halcyon-Proteus/src`.
 
+There are two hardware models: **Proteus**, the larger Raspberry Pi unit, and **Aëtos**, the compact ESP32-S3 one. The software for Aëtos is in [`firmware/aetos`](firmware/aetos/README.md).
+
 ## Put it on your iPhone
 
 It has to be served over https, because iPhones only give GPS and motion to secure pages.

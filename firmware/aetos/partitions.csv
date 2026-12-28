@@ -1,0 +1,3 @@
+nvs,     data, nvs,     0x9000,  0x6000
+phy,     data, phy,     0xf000,  0x1000
+app,     app,  factory, 0x10000, 4M
