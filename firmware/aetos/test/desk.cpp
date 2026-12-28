@@ -16,7 +16,7 @@ struct Desk : Platform {
   void hush() override { hushes++; } void volume(int) override {}
   bool save(const string& n, const string& t) override { if (cardOk) files[n] = t; return cardOk; }
   bool append(const string& n, const string& t) override { if (cardOk) files[n] += t; return cardOk; }
-  string load(const string& n) override { return files.count(n) ? files[n] : ""; } string stamp() override { return "20261228-0715"; } void powerOff() override { off = true; }
+  string load(const string& n) override { return files.count(n) ? files[n] : ""; } string stamp() override { return "20261228-0715"; } void powerOff() override { off = true; } bool looking = false; HeartDevice using_; void heartSearch(bool on) override { looking = on; } void heartUse(const HeartDevice& x) override { using_ = x; }
   bool heard(const string& x) const { for (auto& s : said) if (s.find(x) != string::npos) return true; return false; }
 };
 static void shot(const Unit& u, const string& name) { static Canvas c; u.draw(c); std::ofstream f(pics + "/" + name + ".pbm", std::ios::binary); c.invert(); f << "P4\n400 240\n"; f.write((char*)c.px, sizeof c.px); }
@@ -33,10 +33,21 @@ int main(int, char** argv) {
     std::vector<uint8_t> m(92, 0); auto put = [&](int at, int32_t v) { memcpy(&m[at], &v, 4); }; const uint16_t y = 2026; memcpy(&m[4], &y, 2); m[6] = 12; m[7] = 28; m[8] = 7; m[9] = 15; m[11] = 3; m[20] = 3; m[21] = 1; put(24, -2168000); put(28, 514693000); put(40, 1800); put(60, 4120); put(64, 9000000); put(72, 300000);
     auto f = UbxParser::frame(1, 7, m); UbxParser p; std::optional<GpsReading> g; for (uint8_t x : {0x24, 0xB5, 0x47}) CHECK(!p.feed(x, 0)); for (auto x : f) if (auto r = p.feed(x, 9)) g = r;
     CHECK(g && g->valid && g->timeKnown && g->year == 2026 && std::fabs(g->fix.lat - 51.4693) < 1e-9 && std::fabs(g->fix.lon + 0.2168) < 1e-9 && g->fix.speed == 4.12 && std::fabs(g->fix.heading - 90) < 1e-9 && g->fix.acc == 1.8); f[40] ^= 1; for (auto x : f) CHECK(!p.feed(x, 9)); }
+  { // heart rate messages: short, long, with extras, off the skin, damaged; and which devices count as the saved one
+    const uint8_t a[] = {0x00, 72}, b[] = {0x01, 180, 0}, c[] = {0x16, 151, 0x20, 0x03}, e[] = {0x04, 90}, f[] = {0x01, 90}, g[] = {0x00, 0}, h[] = {0x01, 44, 1};
+    CHECK(parseHeart(a, 2) == 72 && parseHeart(b, 3) == 180 && parseHeart(c, 4) == 151 && !parseHeart(e, 2) && !parseHeart(f, 2) && !parseHeart(g, 2) && !parseHeart(h, 3) && !parseHeart(a, 0));
+    const HeartDevice strap{"0-a0b1c2d3e4f5", "Strap"}, fixed{"1-c0b1c2d3e4f5", "Strap"}, watch{"1-40b1c2d3e4f5", "Watch"}; CHECK(sameHeart(strap, strap) && sameHeart(watch, {"1-7f0000000001", "Watch"}) && !sameHeart(watch, {"1-7f0000000001", "Other"}) && !sameHeart(strap, {"0-a0b1c2d3e4f6", "Strap"}) && !sameHeart(fixed, {"1-c0b1c2d3e4f6", "Strap"}) && !sameHeart({}, watch)); CHECK(heartName("My\n=\xc3\xa9 Watch", 12) == "My= Watch"); }
   d.files["settings.txt"] = "volume=9\ntarget_rate=24\nturn_at=5\nrubbish\n"; Unit u(d); u.status.battery = 0.8; CHECK(u.set.volume == 5 && u.set.rate == 24);
   double t = 1; auto wait = [&](double s) { for (int i = 0; i < s * 10; i++) u.tick(t += 0.1); };
   auto pick = [&](int n) { for (int i = 0; i < n; i++) u.press(Key::Lap); u.press(Key::Start); };
   wait(1); shot(u, "home"); pick(5); shot(u, "settings"); u.press(Key::Start); CHECK(u.set.volume == 0 && d.files["settings.txt"].find("volume=0") == 0); u.press(Key::Talk); CHECK(u.page == Unit::Page::Home);
+
+  // Choosing a heart monitor, one name arriving late, and forgetting it
+  auto beat = [&](int v, std::vector<HeartDevice> f = {}) { HeartNow h; h.linked = v > 0; h.bpm = v; h.at = v ? t : -1e9; h.found = f; u.heart(h); };
+  const HeartDevice A{"0-a0b1c2d3e4f5", "Polar H10 12345"}, B{"1-40b1c2d3e4f5", ""}, B2{"1-40b1c2d3e4f5", "Forerunner"};
+  CHECK(!d.looking); pick(5); pick(7); CHECK(u.page == Unit::Page::Heart && d.looking); shot(u, "heart-search"); beat(0, {A, B}); u.press(Key::Lap); beat(0, {B2, A}); shot(u, "heart-found"); u.press(Key::Start);
+  CHECK(!d.looking && d.using_.id == B.id && u.set.heart.name == "Forerunner"); { Settings again; again.read(d.files["settings.txt"]); CHECK(again.heart.id == B.id && again.heart.name == "Forerunner"); } wait(4); beat(64); shot(u, "heart-settings");
+  u.press(Key::Start); CHECK(d.looking); u.press(Key::Start); CHECK(d.using_.id.empty() && u.set.heart.id.empty() && !d.looking); u.press(Key::Start); u.press(Key::Start); CHECK(u.page == Unit::Page::Settings); u.press(Key::Talk); CHECK(u.page == Unit::Page::Home);
 
   // Practice row
   pick(3); CHECK(u.rowing()); wait(70); shot(u, "row"); CHECK(u.session()->strokes.size() > 18); u.press(Key::Talk); CHECK(d.heard("metres in 1 minute")); shot(u, "row-says"); u.press(Key::Talk, true); shot(u, "ask"); u.press(Key::Start); CHECK(u.page == Unit::Page::Row); wait(120);
@@ -47,16 +58,17 @@ int main(int, char** argv) {
   d.said.clear(); pick(4); bool got[4] = {}; for (int i = 0; i < 2400 && !(u.session()->nav && u.session()->nav->done); i++) { wait(0.1); auto& v = *u.session()->nav; if (i == 150) shot(u, "sprint"); const int k = v.flash == Navigator::Flash::Turn ? 0 : v.flash == Navigator::Flash::Count ? v.flashN : -1; if (k >= 0 && !got[k]) { got[k] = true; shot(u, k ? "sprint-" + std::to_string(k) : string("sprint-turn")); if (!k) { wait(0.3); shot(u, "sprint-turn2"); } } }
   CHECK(got[0] && got[1] && got[2] && got[3]); CHECK(d.heard("Turn. Turn. Turn.")); CHECK(d.heard("Now for the finish")); CHECK(d.heard("Finished.")); wait(1); shot(u, "sprint-done"); u.press(Key::Lap); CHECK(d.heard("Course ready")); wait(1); u.press(Key::Start); u.press(Key::Start, true); u.press(Key::Lap); shot(u, "review-race"); u.press(Key::Start);
 
+  u.set.heart = B2; int pulse = 0;
   // A real row, with sensors fed in as the drivers would: a tilted mount, 104 Hz motion and 5 Hz GPS
   Simulator b(104, 5); double nextF = 0; const double off = t; const double ca = std::cos(0.6), sa = std::sin(0.6); double lastYaw = NAN;
-  auto row = [&](double secs, double rate, double heading) { for (double e = b.t + secs; b.t < e;) { b.run(0.1, {rate, 1.6, 4.1}, [&](const Simulator&) { return heading; }, [&](double x, Vec3 a, double y) { const double dy = std::isnan(lastYaw) ? 0 : wrap(y - lastYaw) * 104; lastYaw = y; const double up = 9.81 + a.z, w = -dy; u.imu(off + x, {a.x, a.y * ca - up * sa, a.y * sa + up * ca}, {0.4, -w * sa - 0.3, w * ca + 0.2}); }, [](const Fix&) {}); if (b.t >= nextF) { nextF += 0.2; Fix f; f.t = off + b.t; f.lat = b.lat; f.lon = b.lon; f.speed = b.v; f.acc = 3; f.heading = std::fmod(b.head / kRad + 720, 360); f.lag = 0.1; u.fix(f); } u.tick(t = off + b.t); } };
+  auto row = [&](double secs, double rate, double heading) { for (double e = b.t + secs; b.t < e;) { b.run(0.1, {rate, 1.6, 4.1}, [&](const Simulator&) { return heading; }, [&](double x, Vec3 a, double y) { const double dy = std::isnan(lastYaw) ? 0 : wrap(y - lastYaw) * 104; lastYaw = y; const double up = 9.81 + a.z, w = -dy; u.imu(off + x, {a.x, a.y * ca - up * sa, a.y * sa + up * ca}, {0.4, -w * sa - 0.3, w * ca + 0.2}); }, [](const Fix&) {}); if (b.t >= nextF) { nextF += 0.2; Fix f; f.t = off + b.t; f.lat = b.lat; f.lon = b.lon; f.speed = b.v; f.acc = 3; f.heading = std::fmod(b.head / kRad + 720, 360); f.lag = 0.1; u.fix(f); } if (pulse) beat(pulse); u.tick(t = off + b.t); } };
   row(12, 0, 1.0); pick(2); CHECK(u.page == Unit::Page::Course); u.press(Key::Lap); u.press(Key::Lap); u.press(Key::Start); CHECK(u.course.finish.has_value()); u.press(Key::Talk);
-  d.said.clear(); pick(0); CHECK(u.rowing()); row(60, 24, 1.0); CHECK(u.session()->strokes.size() >= 20); CHECK(std::fabs(u.session()->liveRate() - 24) < 1.5); CHECK(std::fabs(u.session()->speed() - 4.1) < 0.2);
-  u.press(Key::Lap, true); CHECK(u.course.buoys.size() == 1 && d.heard("Buoy marked.")); u.press(Key::Start); u.press(Key::Start, true); u.press(Key::Start);
-  const string csv = d.files["rows/20261228-0715/strokes.csv"], sm = d.files["rows/20261228-0715/summary.txt"]; CHECK(std::count(csv.begin(), csv.end(), '\n') >= 21); CHECK(sm.find("distance_m=") == 0); CHECK(sm.find("strokes=2") != string::npos); std::ofstream(pics + "/strokes.csv") << csv;
+  d.said.clear(); pick(0); CHECK(u.rowing()); shot(u, "row-heart-lost"); pulse = 140; row(30, 24, 1.0); pulse = 160; row(30, 24, 1.0); shot(u, "row-heart"); CHECK(u.session()->strokes.size() >= 20); CHECK(std::fabs(u.session()->liveRate() - 24) < 1.5); CHECK(std::fabs(u.session()->speed() - 4.1) < 0.2);
+  u.press(Key::Lap, true); CHECK(u.course.buoys.size() == 1 && d.heard("Buoy marked.")); u.press(Key::Start); u.press(Key::Start, true); { static Canvas c, was; bool shown = false; u.draw(was); for (int i = 0; i < 6; i++) { u.press(Key::Lap); u.draw(c); if (!memcmp(c.px, was.px, sizeof c.px)) { u.press(Key::Lap); break; } shot(u, "review-last"); shown = true; } CHECK(shown); } u.press(Key::Start);
+  const string csv = d.files["rows/20261228-0715/strokes.csv"], sm = d.files["rows/20261228-0715/summary.txt"]; CHECK(std::count(csv.begin(), csv.end(), '\n') >= 21); CHECK(sm.find("distance_m=") == 0); CHECK(sm.find("average_heart_rate=150\nhighest_heart_rate=160\n") != string::npos); CHECK(csv.find("catch_check,heart_rate\n") != string::npos && csv.find(",140\n") != string::npos && csv.find(",160\n") != string::npos); CHECK(sm.find("strokes=2") != string::npos); std::ofstream(pics + "/strokes.csv") << csv;
   // The marked buoy is about 220 m back... turn round, race to it and home again.
   { const Course again = readCourse(writeCourse(u.course)); CHECK(again.buoys.size() == 1 && again.finish && haversine(again.buoys[0].lat, again.buoys[0].lon, u.course.buoys[0].lat, u.course.buoys[0].lon) < 0.05); }
-  row(20, 24, 1.0); d.said.clear(); pick(2); u.press(Key::Start); CHECK(u.rowing() && u.session()->nav); row(6, 30, 1.0 + M_PI);
+  row(20, 24, 1.0); d.said.clear(); pick(2); u.press(Key::Start); CHECK(u.rowing() && u.session()->nav); row(6, 30, 1.0 + M_PI); shot(u, "race-heart");
   double worst = 0; for (int i = 0; i < 900 && !u.session()->nav->done; i++) { auto& v = *u.session()->nav; double h = b.head; if (v.target() && v.placed()) { Mark me; me.lat = b.lat; me.lon = b.lon; Pt p = v.at(me), q = v.at(*v.target()); h = std::atan2(q.x - p.x, q.y - p.y); } row(0.1, 30, h); if (v.view && std::isfinite(v.view->heading)) worst = std::max(worst, std::fabs(wrap(v.view->heading - b.head / kRad))); }
   CHECK(u.session()->nav->done); CHECK(d.heard("Three.")); CHECK(d.heard("Turn. Turn. Turn.")); CHECK(worst < 25); printf("Heading was never more than %.0f degrees out, from gyro and GPS through a tilted mount\n", worst);
   u.press(Key::Start); u.press(Key::Start, true); u.press(Key::Start);

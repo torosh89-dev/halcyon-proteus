@@ -41,8 +41,10 @@ struct Hardware : Platform {
   bool append(const std::string& n, const std::string& t) override { return appendFile(n, t); }
   std::string load(const std::string& n) override { return loadFile(n); }
   std::string stamp() override { if (!clock.empty()) return clock; char b[16]; for (int i = 1; i < 9999; i++) { snprintf(b, sizeof b, "row-%04d", i); if (!exists(std::string("rows/") + b)) break; } return b; }
+  void heartSearch(bool on) override { searchHeart(on); }
+  void heartUse(const HeartDevice& d) override { useHeart(d); }
   void powerOff() override {
-    stopVoice(); blankDisplay(); while (!gpio_get_level(pin::START)) { esp_task_wdt_reset(); vTaskDelay(20); }         // wait for the key to come up, or it would wake straight away
+    stopHeart(); stopVoice(); blankDisplay(); while (!gpio_get_level(pin::START)) { esp_task_wdt_reset(); vTaskDelay(20); }         // wait for the key to come up, or it would wake straight away
     vTaskDelay(100); gpio_set_level(pin::POWER, 0); gpio_hold_en(pin::POWER); gpio_deep_sleep_hold_en();
     rtc_gpio_pullup_en(pin::START); rtc_gpio_pulldown_dis(pin::START); esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON); esp_sleep_enable_ext0_wakeup(pin::START, 0); esp_deep_sleep_start();
   }
@@ -67,7 +69,7 @@ extern "C" void app_main() {
   gpio_config_t k = {}; k.pin_bit_mask = 1ull << pin::START | 1ull << pin::LAP | 1ull << pin::TALK; k.mode = GPIO_MODE_INPUT; k.pull_up_en = GPIO_PULLUP_ENABLE; ESP_ERROR_CHECK(gpio_config(&k));
   events = xQueueCreate(400, sizeof(Event)); vTaskDelay(pdMS_TO_TICKS(50));
   startDisplay(); static Canvas canvas; canvas.clear(); canvas.text(TITLE, 200, 92, "Halcyon A\xeb" "tos", false, Align::Centre); show(canvas);
-  startCard(); startVoice(); static Hardware hw; static Unit unit(hw);
+  startCard(); startVoice(); static Hardware hw; static Unit unit(hw); unit.status.bluetooth = startHeart();
   unit.status.sensor = startMotion([](const MotionSample& s) { Event e = {}; e.kind = Event::Motion; e.t = s.t; e.v[0] = s.accel.x; e.v[1] = s.accel.y; e.v[2] = s.accel.z; e.v[3] = s.gyro.x; e.v[4] = s.gyro.y; e.v[5] = s.gyro.z; xQueueSend(events, &e, 0); });
   startGps([](const GpsReading& r) { portENTER_CRITICAL(&readingLock); reading = r; portEXIT_CRITICAL(&readingLock); Event e = {}; e.kind = Event::Gps; xQueueSend(events, &e, 0); });
   xTaskCreatePinnedToCore(keysTask, "keys", 3072, nullptr, 9, nullptr, 0); ESP_ERROR_CHECK(esp_task_wdt_add(nullptr));
@@ -84,7 +86,7 @@ extern "C" void app_main() {
       }
     }
     const double t = seconds();
-    if (t >= nextTick) { nextTick = t + 0.1; unit.tick(t); }
+    if (t >= nextTick) { nextTick = t + 0.1; unit.heart(heartNow()); unit.tick(t); }
     if (t >= nextDraw) { nextDraw = t + 0.1; unit.draw(canvas); show(canvas); }
     if (t >= nextSlow) { nextSlow = t + 5; unit.status.battery = batteryLevel(); unit.status.card = cardOk();
       // A card put in or put right later: start afresh, so the settings, course and voice all come from it.

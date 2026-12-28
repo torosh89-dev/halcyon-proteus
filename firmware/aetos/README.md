@@ -4,7 +4,7 @@ The software for the compact speedcoach, built on an ESP32-S3. The larger Raspbe
 
 It has the phone app's stroke detection, split, workouts, buoy steering and Hal's coaching and voice. There's no camera coaching: that stays on the phone and on Proteus.
 
-**Never yet run on a real board.** The coaching code is checked against the phone app on simulated outings, and a bench version runs a whole beach sprint in Espressif's chip simulator. The drivers for the screen, GPS, motion sensor, card, sound and battery compile, but nobody has tried them on real parts. Test it on a desk, then on land, before trusting it afloat.
+**Never yet run on a real board.** The coaching code is checked against the phone app on simulated outings, and a bench version runs a whole beach sprint in Espressif's chip simulator. The drivers for the screen, GPS, motion sensor, card, sound, Bluetooth and battery compile, but nobody has tried them on real parts. Test it on a desk, then on land, before trusting it afloat.
 
 ## Parts and wiring
 
@@ -46,6 +46,19 @@ To try a bare board first, with nothing wired, run a practice sprint and read Ha
 
 **Beach sprint:** go to each buoy and choose Mark a buoy here, then mark the finish. Race it calls the distance and which side to steer to. The last three strokes show 3, 2, 1 and then TURN flashes about 5 m out. You can change that in Settings. The screen is black and white, so there's no red or amber.
 
+## Heart rate
+
+Works with chest straps, armbands and watches that send heart rate over standard Bluetooth. There's nothing to wire: the ESP32-S3 has Bluetooth built in.
+
+1. Put the strap on, or turn on heart rate broadcast on the watch.
+2. On the unit, open Settings, then Heart rate, and choose the device.
+
+It reconnects by itself after that. Heart rate shows while rowing and in the beach sprint, and is saved with every stroke, along with the average and highest. Straps that only use ANT+ won't work. Apple Watch, and Galaxy Watch, need an app that broadcasts heart rate.
+
+Many watches change their Bluetooth address, so the unit finds those again by name. If a crewmate has the same model with the same name, it could pick up theirs: check the number, or use a strap.
+
+**Not yet tried with a real strap or watch.** The message reading and the screens are tested on a computer, but the simulator has no Bluetooth.
+
 ## What's on the card
 
 - `rows/<date>/strokes.csv`: every stroke, saved every 20 strokes. The phone app's Log can import it.
@@ -54,6 +67,8 @@ To try a bare board first, with nothing wired, run a practice sprint and read Ha
 
 ## Limits
 
+- Hal doesn't talk about heart rate, because it isn't in his recordings.
+- Heart rate is for training only. It isn't a medical reading.
 - Talk opens a list of questions. The unit doesn't understand speech yet.
 - The turn call is only as good as the GPS, usually a few metres out on open water.
 - The heading comes from the gyro and GPS, so the arrow needs a few strokes to settle.
