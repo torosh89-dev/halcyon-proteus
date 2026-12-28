@@ -6,17 +6,34 @@ const turn = (x, y, cx, cy, a) => { const c = cos(a), s = sin(a); return [cx + (
 /** 0 at both ends, 1 in the middle stretch: every movement grows from stillness and settles back into it. */
 const swell = (p, a = 0.15, b = 0.7) => ss(0, a, p) * (1 - ss(b, 1, p));
 
+// The snake's spine, tail to head, as [x, y, direction x, direction y] about every 2 units. Bending this and hanging the outline off it keeps the body the same width.
+const SPINE = (() => {
+  const K = [[2, 160], [20, 150], [40, 147], [60, 149], [80, 154], [100, 158.5], [118, 158], [131, 152], [138, 141], [138, 129], [131, 116], [121, 103], [114, 89], [112, 75], [114, 60], [121, 45], [133, 32], [148, 26], [165, 27], [182, 27.5], [200, 28]], o = [];
+  for (let i = 0; i + 1 < K.length; i++) { const [a, b, c, d] = [K[i - 1] ?? K[i], K[i], K[i + 1], K[i + 2] ?? K[i + 1]], n = Math.round(Math.hypot(c[0] - b[0], c[1] - b[1]) / 2); for (let j = 0; j < n; j++) { const t = j / n; o.push([0, 1].map(q => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t ** 3))); } }
+  o.push(K.at(-1)); return o.map((v, i) => { const a = o[Math.max(0, i - 1)], b = o[Math.min(o.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [...v, (b[0] - a[0]) / l, (b[1] - a[1]) / l]; });
+})(), FOOT = SPINE.findIndex(v => v[0] > 112), near = new Map();             // FOOT: the part resting on the ground, which stays put
+function onSpine(x, y) {
+  const key = x * 1000 + y; let r = near.get(key); if (r) return r; let i = 0, best = 1e9; SPINE.forEach((v, j) => { const d = Math.hypot(x - v[0], y - v[1]); if (d < best) { best = d; i = j; } });
+  const [sx, sy, tx, ty] = SPINE[i]; r = [i, (x - sx) * tx + (y - sy) * ty, (y - sy) * tx - (x - sx) * ty]; near.set(key, r); return r;
+}
+let bent = {};
+/** The spine at one moment: each piece turned a little, then joined end to end so its length never changes. */
+function bend(p, k) {
+  if (bent.p === p && bent.k === k) return bent; const n = SPINE.length, e = swell(p, 0.3, 0.6) * k, a = SPINE.map((_, i) => e * 0.2 * sin(2 * PI * (1.6 * p - 1.1 * i / n)) * (1 - 0.45 * ss(0.7, 1, i / n))), x = [], y = []; x[FOOT] = SPINE[FOOT][0]; y[FOOT] = SPINE[FOOT][1];
+  const go = (i, j) => { const m = (a[i] + a[j]) / 2, dx = SPINE[j][0] - SPINE[i][0], dy = SPINE[j][1] - SPINE[i][1]; x[j] = x[i] + dx * cos(m) - dy * sin(m); y[j] = y[i] + dx * sin(m) + dy * cos(m); };
+  for (let i = FOOT; i + 1 < n; i++) go(i, i + 1); for (let i = FOOT; i > 0; i--) go(i, i - 1); return bent = { p, k, a, x, y };
+}
+
 // Each move takes a point of the outline, how far through it is (0 to 1) and its strength, and says where the point goes.
 const MOVES = {
   bird: [1700, (x, y, p, k) => {                                          // three wingbeats, then a dive
     const w = ss(12, 60, abs(x - 100)) * (1 - ss(95, 120, y)), side = x < 100 ? -1 : 1, beat = sin(p * PI * 6 / 0.75) * swell(p, 0.08, 0.6) * (p < 0.75 ? 1 : 0), dive = sin(PI * ss(0.62, 1, p));
     [x, y] = turn(x, y, 100 + side * 18, 84, side * k * (0.42 * beat * w - 0.5 * dive * w)); return [x, y + k * (7 * beat + 20 * dive)];
   }],
-  snake: [1900, (x, y, p, k) => {                                         // a wave runs from tail to jaws, then a snap and a flick of the tongue
-    const e = swell(p, 0.2, 0.65) * k, t = p * PI * 6, head = ss(150, 185, x) * (1 - ss(48, 70, y)), snap = sin(PI * ss(0.55, 0.85, p)) * k;
-    const up = 1 - ss(14, 24, y), low = ss(31, 42, y); x += 9 * snap * ss(174, 192, x) * (1 - up) * (1 - low) * abs(sin(p * PI * 10));
-    [x, y] = turn(x, y, 165, 29, head * snap * 0.36 * (low - up));
-    const tail = 1 - ss(95, 135, x); return [x + e * 8 * sin(t + y * 0.045) * (1 - tail) , y + e * (9 * tail * sin(t + x * 0.06) + 3 * (1 - tail) * sin(t))];
+  snake: [2400, (x, y, p, k) => {                                         // one slow curve travels from tail to head, then the jaws open and the tongue flicks
+    const snap = sin(PI * ss(0.5, 0.88, p)) * k, head = ss(150, 185, x) * (1 - ss(48, 70, y)), up = 1 - ss(7, 16, y), low = ss(33, 43, y), [i, along, off] = onSpine(x, y);
+    const b = bend(p, k), j = Math.min(SPINE.length - 1, Math.max(0, i + Math.sign(along))), a = b.a[i] + (b.a[j] - b.a[i]) * Math.min(1, abs(along) / 2), c = cos(a), s = sin(a); if (head) { const q = turn(x, y, 165, 29, head * snap * 0.26 * (low - up)); q[0] += 5 * snap * ss(174, 192, x) * (1 - up) * (1 - low) * sin(p * PI * 6) ** 2; const [ax, ay] = SPINE[i]; return [b.x[i] + (q[0] - ax) * c - (q[1] - ay) * s, b.y[i] + (q[0] - ax) * s + (q[1] - ay) * c]; }
+    const [, , tx, ty] = SPINE[i], ux = tx * along - ty * off, uy = ty * along + tx * off; return [b.x[i] + ux * c - uy * s, b.y[i] + ux * s + uy * c];
   }],
   lion: [1500, (x, y, p, k) => {                                          // crouch, leap with the legs flung out, land; the tail swishes throughout
     const air = sin(PI * ss(0.22, 0.72, p)), crouch = sin(PI * ss(0, 0.26, p)) + 0.7 * sin(PI * ss(0.68, 0.95, p)), leg = ss(88, 112, y);
