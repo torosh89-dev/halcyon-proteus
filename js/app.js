@@ -132,7 +132,7 @@ function render() { TABS[tab](); $$("#tabs button").forEach(b => b.dataset.tab =
 $("#tabs").onclick = e => { const t = e.target.closest("button")?.dataset.tab; if (t) { const was = FIG[tab]; tab = t; render(); view.scrollTop = 0; morph($(".fig", view), was); } };
 view.onclick = e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.a === "start") start(false); if (d.a === "sim") start(true); if (d.a === "build") builder(); if (d.a === "intro") { V.hush(); tab = "row"; playIntro(); render(); view.scrollTop = 0; }
+  if (d.a === "start") start(false); if (d.a === "sim") start(true); if (d.a === "build") builder(); if (d.a === "intro") { V.hush(); openAgain(true); }
   if (d.p) { const p = PRESETS[d.p]; keep({ workout: p.kind ? { ...p } : null }); const x = $(".chips").scrollLeft, y = view.scrollTop; render(); $(".chips").scrollLeft = x; view.scrollTop = y; }
   if (d.s) showSession(d.s);
   if (d.t) { const t = H.TOPICS[d.t]; reply([...t.why, `The fix: ${t.fix}`, t.drill]); view.scrollTo({ top: 0, behavior: "smooth" }); }
@@ -379,6 +379,15 @@ detail.onclick = async e => {
 
 // ---------------------------------------------------------------- boot
 
+function openAgain(tapped) { detail.hidden = true; ro?.disconnect(); tab = "row"; const p = playIntro(tapped); render(); view.scrollTop = 0; return p; }
+// iPhones keep the app asleep instead of closing it, so coming back after half an hour counts as opening it.
+let left = 0, worker = null;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { left = Date.now(); return; }
+  if (live) return; worker?.update().catch(() => {});
+  if (left && Date.now() - left > 18e5 && cfg.intro && !PREVIEW && !sheet.open && $("#intro").hidden) openAgain();
+});
+
 render(); const opening = cfg.intro && !PREVIEW ? playIntro() : skipIntro();
 S.allSessions().then(async a => {
   sessions = a; const cut = await S.readLive().catch(() => null);
@@ -388,5 +397,9 @@ S.allSessions().then(async a => {
 if (cfg.gps) watchGPS();
 setInterval(() => { if (!live) showGPS(); }, 2000);
 if (cfg.voice) setTimeout(V.loadVoice, 1500);
-if ("serviceWorker" in navigator && window.isSecureContext && location.hostname !== "localhost") navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && window.isSecureContext && location.hostname !== "localhost") {
+  const had = navigator.serviceWorker.controller; let done = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !live && !done) { done = true; location.reload(); } });     // show an update straight away, but never during a row
+  navigator.serviceWorker.register("sw.js").then(r => { worker = r; }).catch(() => {});
+}
 navigator.storage?.persist?.().catch(() => {});
