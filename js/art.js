@@ -24,7 +24,7 @@ export function morph(svg, from, ms = 620) {
   const step = now => {
     if (!svg.isConnected) return; const p = Math.min(1, (now - t0) / ms);
     if (p >= 1 || id !== run) return void (svg.innerHTML = place(to, mid));
-    blur.setAttribute("stdDeviation", (Math.sin(Math.PI * p) * 9 + 0.3).toFixed(2)); drop.setAttribute("r", Math.sin(Math.PI * p) * 46); a.setAttribute("opacity", 1 - ease(Math.min(1, Math.max(0, (p - 0.2) / 0.55)))); b.setAttribute("opacity", ease(Math.min(1, Math.max(0, (p - 0.25) / 0.55)))); requestAnimationFrame(step);
+    blur.setAttribute("stdDeviation", (Math.sin(Math.PI * p) * 9 + 0.3).toFixed(2)); drop.setAttribute("r", Math.max(0, Math.sin(Math.PI * p) * 46)); a.setAttribute("opacity", 1 - ease(Math.min(1, Math.max(0, (p - 0.2) / 0.55)))); b.setAttribute("opacity", ease(Math.min(1, Math.max(0, (p - 0.25) / 0.55)))); requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }

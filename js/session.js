@@ -1,6 +1,8 @@
 // One outing: fuses strokes, GPS, the workout and Hal. No DOM here, so tests can drive it.
 import { StrokeDetector, SplitTracker, splitOf } from "./signal.js";
 import * as H from "./hal.js";
+import { Navigator } from "./course.js";
+import { readStroke } from "./body.js";
 
 export const amountText = (kind, n) => kind === "distance" ? `${n.toLocaleString("en-GB")} m` : kind === "time" ? (n % 60 ? H.fmtTime(n) : `${n / 60} min`) : `${n} strokes`;
 const amountSaid = (kind, n) => kind === "distance" ? `${n} metre` : kind === "time" ? (n % 60 ? H.sayTime(n) : `${n / 60} minute`) : `${n} stroke`;
@@ -72,6 +74,7 @@ export class Session {
     this.rate = this.cfg.rate || null; this.split = this.cfg.split || null; this.focus = null;
     this.deep = []; this.speakingUntil = 0; this.later = []; this.onTalk = onTalk;
     this.wave = []; this.curves = []; this.shown = 0; this.lastStrokeT = -1e9; this.lastCatchSeen = null; this.lastCall = 0;
+    this.nav = this.cfg.course?.buoys?.length ? new Navigator(this.cfg.course, { turnAt: this.cfg.turnAt, cox: this.cfg.cox }) : null; this.frames = [];
   }
   get paused() { return this.pausedAt !== null; }
   get elapsed() { return (this.pausedAt ?? this.now) - this.t0 - this.pausedFor; }
@@ -101,20 +104,29 @@ export class Session {
     // Moving but no catches found: the axis was probably picked while the phone was being handled.
     if (this.gps.speed > 1.8 && t - Math.max(this.det.lastCatch ?? 0, this.detSince) > 18) { this.det = new StrokeDetector(this.det.fs); this.detSince = t; this.wave = []; }
   }
-  fix(f) { this.gps.update(f, !this.paused); }
+  fix(f) { this.gps.update(f, !this.paused); this.nav?.fix(f); }
+  /** What the camera saw in one frame: a reading from body.js, or null if the rower wasn't clear. */
+  pose(t, reading) { this.frames.push(reading ? { t, ...reading } : { t, none: true }); if (this.frames.length > 200) this.frames.splice(0, 60); }
+  mark(what) {
+    const f = this.gps.last, c = this.cfg.course ??= { buoys: [], finish: null }; if (!f || this.now - f.t > 6) { this.say("GPS is weak. Trust your eyes.", "answer"); return null; }
+    const p = { lat: f.lat, lon: f.lon }; if (what === "finish") c.finish = p; else c.buoys.push(p); this.say(what === "finish" ? "Finish marked." : "Buoy marked.", "answer"); return c;
+  }
+  /** One length of the course is done: call it, and be ready to go again. */
+  ran(r) { this.say(`Finished. ${H.sayTime(Math.floor(r.time))}.`, "call"); this.nav.runs.at(-1).rate = H.mean(this.strokes.filter(x => x.t >= this.now - r.time).map(x => x.rate)); }
 
   stroke(e) {
-    const v = this.gps.speedAt(e.t), rec = { n: this.strokes.length + 1, t: e.t, el: e.t - this.t0 - this.pausedFor, rate: e.rate, ratio: e.ratio, drive: e.drive, rec: e.recovery, peak: e.peak, check: e.check, split: splitOf(v), dps: v * e.period, dist: this.shown };
+    const v = this.gps.speedAt(e.t), rec = { n: this.strokes.length + 1, t: e.t, el: e.t - this.t0 - this.pausedFor, rate: e.rate, ratio: e.ratio, drive: e.drive, rec: e.recovery, peak: e.peak, check: e.check, split: splitOf(v), dps: v * e.period, dist: this.shown }, tech = this.frames.length ? readStroke(this.frames, e) : null;
+    if (tech) rec.tech = tech;
     this.strokes.push(rec); this.lastStrokeT = e.t;
     const w = this.wave.filter(p => p[0] >= e.start - 0.15 && p[0] <= e.t);
     if (w.length > 20) { this.curves.push(Array.from({ length: 64 }, (_, i) => w[Math.min(w.length - 1, Math.round(i / 63 * (w.length - 1)))][1])); if (this.curves.length > 10) this.curves.shift(); }
     this.findings = H.evaluate({ strokes: this.strokes.slice(-20), rate: this.rate, split: this.split, inPiece: this.pieces.active, focus: this.focus });
     const busy = this.now < this.speakingUntil;
     if (this.deep.length && !this.resting) { if (rec.n % 2 === 0 && !busy && !this.pieces.active) this.say(this.deep.shift(), "explain", e.drive); return; }
-    if (busy || this.pieces.phase === "pending") return;
+    if (busy || this.pieces.phase === "pending" || (this.nav && !this.nav.done && (this.nav.count < 4 || this.nav.view?.dist < 60))) return;      // near a buoy, only the course talks
     const cue = this.cues.onStroke(e.t, rec.n, this.findings);
     if (cue) return this.say(cue.text, cue.kind, e.drive);
-    if (this.cfg.callEvery && !this.pieces.active && rec.n - this.lastCall >= this.cfg.callEvery && Number.isFinite(rec.split)) { this.lastCall = rec.n; this.say(this.numbers(), "call", e.drive); }
+    if (this.cfg.callEvery && !this.nav && !this.pieces.active && rec.n - this.lastCall >= this.cfg.callEvery && Number.isFinite(rec.split)) { this.lastCall = rec.n; this.say(this.numbers(), "call", e.drive); }
   }
   numbers() { const r = this.strokes.slice(-6); return `${H.saySplit(H.median(r.map(x => x.split).filter(Number.isFinite)))}, rate ${Math.round(H.median(r.map(x => x.rate)))}.`; }
 
@@ -123,6 +135,7 @@ export class Session {
     this.now = t;
     if (this.paused) return;
     this.shown = Math.max(this.shown, this.gps.distanceAt(t));
+    if (this.nav) { const d = this.strokes.slice(-4).map(x => x.dps).filter(Number.isFinite), n = this.nav.tick(t, d.length ? H.median(d) : 0); if (n.say) this.say(n.say, "call"); if (n.ran) this.ran(n.ran); }
     const { call, result } = this.pieces.tick(this.state);
     if (call) this.say(call, "call");
     if (result) this.pieceDone(result);
@@ -176,6 +189,9 @@ export class Session {
       case "focus": this.focus = it.area; say(`Okay, we'll work on your ${it.area}.`); break;
       case "less": this.cues.level = "quiet"; say("Okay, fewer cues."); break;
       case "more": this.cues.level = "chatty"; say("Okay, more coaching."); break;
+      case "q_mark": { const n = this.nav; say(!n ? "No course marked yet." : !n.view?.dist ? "GPS is weak. Trust your eyes." : `${n.metres(n.view.dist)} ${n.spoken(n.view.rel)}`.trim()); break; }
+      case "mark": return { course: this.mark(it.what) };
+      case "again": if (this.nav) { this.nav.reset(); say("Course ready. Go when you're ready."); } else say("No course marked yet."); break;
       case "mute": return { mute: true };
       case "unmute": say("I'm back."); return { mute: false };
       case "repeat": { const l = this.talk.filter(x => x.kind !== "you").at(-1); say(l?.text ?? "I haven't said anything yet."); break; }
@@ -194,7 +210,7 @@ export class Session {
       track: this.gps.track.map(p => [+(p[0] - this.t0).toFixed(1), ...p.slice(1)]),
       pieces: active.map(p => r2({ ...p }, ["dist", "time", "split", "rate", "from", "to"])),
       laps: this.laps.map(l => r2({ ...l }, ["el", "dist", "time", "len", "split"])),
-      talk: this.talk.map(({ el, kind, text }) => ({ el: +el.toFixed(1), kind, text })), notes: this.notes, targets: { rate: this.rate, split: this.split },
+      talk: this.talk.map(({ el, t, kind, text }) => ({ el: +el.toFixed(1), kind, text, ...(this.film && { at: +(t - this.film).toFixed(1) }) })), film: !!this.film, notes: this.notes, runs: this.nav?.runs.map(r => ({ time: +r.time.toFixed(1), rate: Number.isFinite(r.rate) ? +r.rate.toFixed(1) : null, legs: r.legs.map(x => +x.toFixed(1)) })) ?? [], course: this.nav ? this.cfg.course : null, targets: { rate: this.rate, split: this.split },
       curve: this.curves.length ? this.curves[0].map((_, i) => +H.mean(this.curves.map(c => c[i])).toFixed(2)) : null,
     });
   }

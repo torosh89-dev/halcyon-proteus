@@ -66,7 +66,7 @@ export function matchTopic(q) {
 // ctx: {strokes, rate, split, inPiece, focus}. Technique rules only run on strokes the unit's camera analysed.
 
 const techMed = (s, k) => { const v = fin(s.map(x => x.tech?.[k])); return v.length >= 3 ? median(v) : null; };
-const pct = v => `${Math.round(v * 100)} percent`;
+const pct = v => `${Math.round(v * 20) * 5} percent`;
 const RULES = [
   c => { const s = last(c, 4); if (!c.rate || !s) return; const r = median(s.map(x => x.rate)), off = r - c.rate, t = Math.round(c.rate);
     if (Math.abs(off) <= 1) return;
@@ -79,6 +79,8 @@ const RULES = [
     return F("fade", "split", 62, ["Don't let it fade. Hold the split.", "Stay with it. Legs, legs, legs.", "Same power, every stroke."], `Split slipped ${(median(b) - median(a)).toFixed(1)} seconds over 20 strokes.`); },
   c => { const s = last(c, 5), v = s && techMed(s, "body"); if (v == null || v === false || v >= 0.25) return;
     return F("early_body", "drive", 60, ["Legs first. Hold the body.", "Push the legs, keep the angle.", "Body stays forward till the legs are down."], `Your body starts opening at ${pct(v)} of the drive. Aim for at least 30.`); },
+  c => { const s = last(c, 5), v = s && techMed(s, "knee"); if (!(v > 85)) return;
+    return F("short_catch", "catch", 48, ["Longer at the catch.", "Come right up the slide.", "Shins vertical, then drive."], `Your knees only close to ${Math.round(v / 5) * 5} degrees at the catch. Aim for about 60.`); },
   c => { const s = last(c, 5); if (!s) return; const a = techMed(s, "arms"), l = techMed(s, "legs"); if (a == null || l == null || a >= l - 0.2) return;
     return F("early_arms", "drive", 58, ["Long arms off the catch.", "Hang off straight arms.", "Arms wait for the legs."], `Your arms bend at ${pct(a)} of the drive. Your legs finish at ${pct(l)}.`); },
   c => { const s = last(c, 5); if (!s) return; const r = median(s.map(x => x.rate)), q = median(fin(s.map(x => x.ratio))), want = Math.max(1, 2.2 - 0.05 * Math.max(r - 18, 0));
@@ -87,7 +89,7 @@ const RULES = [
   c => { const s = last(c, 6), v = s && techMed(s, "lean"); if (!(v >= 5)) return;
     return F("lean", "posture", 40, ["Sit tall. Centre over the keel.", "Stay central, both hips even.", "Level in the boat."], `You lean ${Math.round(v)} degrees to one side on average.`); },
   c => { const s = last(c, 6), v = s && techMed(s, "torso"); if (v == null || v === false || (v >= -30 && v <= -8)) return;
-    return F("layback", "finish", 40, v < -30 ? ["Less layback. Stop at eleven o'clock.", "Firm core at the finish."] : ["Swing back to the finish.", "Use the body. Finish the swing."], `You finish ${Math.round(-v)} degrees past vertical. Aim for 15 to 25.`); },
+    return F("layback", "finish", 40, v < -30 ? ["Less layback. Stop at eleven o'clock.", "Firm core at the finish."] : ["Swing back to the finish.", "Use the body. Finish the swing."], `${v > -3 ? "You finish sitting upright." : `You finish ${Math.round(-v)} degrees past vertical.`} Aim for 15 to 25.`); },
   c => { const s = last(c, 8); if (!s) return; const v = sd(s.map(x => x.rate)); if (v < 1.2) return;
     return F("rhythm", "rhythm", 35, ["Steady rhythm.", "Same stroke every stroke.", "Find the rhythm and hold it."], `Your rate varies by ${v.toFixed(1)} beats over 8 strokes.`); },
 ];
@@ -219,6 +221,7 @@ export function parseSplit(t) {
 const NUM = `((?:(?:\\d[\\d,.]*|\\b(?:${Object.keys(U).join("|")}|hundred|thousand|and)\\b)[\\s-]*)+)`;
 const FOCUS = { catch: "catch", reach: "catch", drive: "drive", legs: "drive", sequence: "drive", finish: "finish", layback: "finish", rhythm: "rhythm", ratio: "rhythm", slide: "rhythm", recovery: "rhythm", posture: "posture", balance: "posture" };
 const PATTERNS = [
+  [/\b(restart|reset|go again on) (the )?(course|race|sprint)\b|\bgo again\b/, "again"],
   [/^(why|tell me more|more|explain( that| it)?|go on|what do you mean|how come)$|\b(tell me more|explain (that|it|why))\b/, "explain"],
   [/\bdrills?\b/, "drill"],
   [/\bhow (was|did) (that|the|my) piece\b|\bpiece review\b|\breview (that|the) piece\b/, "review"],
@@ -227,6 +230,7 @@ const PATTERNS = [
   [/\b(stop|cancel|end|finish) (the |this )?(piece|workout|interval)\b|\beasy( there)?$|\bwind down\b/, "stop"],
   [/\b(what'?s|what is|tell me) (my |the )?split\b|^split$/, "q_split"],
   [/\b(what'?s|what is|tell me) (my |the )?(stroke )?rat(e|ing)\b|^rate$/, "q_rate"],
+  [/\bhow far\b.*\b(buoy|boy|finish|turn)\b|\bwhere'?s? (is )?(the |my )?(next )?(buoy|boy|finish)\b/, "q_mark"],
   [/\bhow far\b|\b(what'?s|what is|tell me) (my |the )?distance\b(?! per)|^distance$/, "q_dist"],
   [/\bhow long (have|has)\b|\bwhat'?s (my|the) time\b|^time$|\belapsed\b/, "q_time"],
   [/\bhow am i doing\b|\bhow'?s it going\b|\bstatus\b|\bupdate me\b/, "summary"],
@@ -248,6 +252,8 @@ export function parse(text) {
   if (m && !/per|a stroke/.test(t)) { const n = toNumber(m[1]); if (n >= 5) return { name: "piece", kind: "strokes", amount: n }; }
   m = t.match(/\b(?:focus on|work on|help (?:me )?with) (?:the |my )?(\w+)/);
   if (m && FOCUS[m[1]]) return { name: "focus", area: FOCUS[m[1]] };
+  if (/\b(mark|drop|save|set)\b.*\b(buoys?|boys?|turn(ing)? (mark|point))\b/.test(t)) return { name: "mark", what: "buoy" };       // phones often hear "buoy" as "boy"
+  if (/\b(mark|drop|save|set)\b.*\bfinish\b/.test(t)) return { name: "mark", what: "finish" };
   for (const [re, name] of PATTERNS) if (re.test(t)) return { name };
   return { name: "question", q: text.trim() };
 }

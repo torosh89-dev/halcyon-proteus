@@ -22,6 +22,7 @@ const RULES = [
   [`even pacing: both halves at about ${S}\\.`, s => ["even pacing.", `both halves at about ${s}.`]],
   [`split ([\\d:.]+) against a target of ([\\d:.]+)\\.`, (a, b) => [`${secs(a)}.`, `need ${secs(b)}.`]],
   [`${D} metres in ${T}\\.`, (d, m, s) => [...dist(d, ","), ...time(m, s)]],
+  [`${D} metres to the (buoy|finish)\\.`, (d, w) => [...dist(d, ","), `to the ${w}.`]],
   [`${D} metres to go\\.`, d => [...dist(d, ","), "to go."]],
   [`${D} metres(?: done)?\\.`, d => dist(d)],
   [`${N} seconds left\\.`, n => n < 60 ? [`${+n} seconds`, "left."] : [...time(Math.floor(n / 60), n % 60, ","), "left."]],
@@ -51,6 +52,12 @@ const FIXED = [
   "The main thing to work on is rushing the slide.", "The main thing to work on is an uneven rhythm.", "Nothing stands out as a fault right now. Keep doing exactly that.", "Give me ten strokes and I'll tell you.",
   "No GPS split yet.", "No strokes yet.", "Nothing to explain right now. Your stroke looks good.", "Paddle at light pressure and focus on a long, relaxed stroke.", "No finished piece to review yet.", "Easy there. Nice work.", "Okay, fewer cues.", "Okay, more coaching.", "I'm back.", "I haven't said anything yet.",
   "I don't know that one yet. I've saved it to your session notes.", "I don't know that one.", "Try the catch, the slide, rate, breathing or boat check.",
+  "I can see you.", "I can't see you.", "Check the camera.", "Go when you're ready.", "Three.", "Turn.", "to the buoy.", "to the finish.", "Straight at it.", "Next buoy.", "Now for the finish.", "Finished.", "Buoy marked.", "Finish marked.", "Course ready.", "No course marked yet.", "GPS is weak.", "Trust your eyes.", "It's behind you.",
+  ...["stroke", "bow"].flatMap(s => [`Keep going, a touch to ${s} side.`, `Keep going, turn more to ${s} side.`, `Turn back to ${s} side.`, `The next turn is to ${s} side.`]),
+  "Legs first.", "Hold the body.", "Push the legs, keep the angle.", "Body stays forward till the legs are down.", "Longer at the catch.", "Come right up the slide.", "Shins vertical, then drive.", "Long arms off the catch.", "Hang off straight arms.", "Arms wait for the legs.",
+  "Sit tall.", "Centre over the keel.", "Stay central, both hips even.", "Level in the boat.", "Less layback.", "Stop at eleven o'clock.", "Firm core at the finish.", "Swing back to the finish.", "Use the body.", "Finish the swing.",
+  "Your legs-then-body sequence is good.", "Your arms are waiting for the legs nicely.", "You finish sitting upright.", "Aim for 15 to 25.", "Aim for at least 30.", "Aim for about 60.",
+  ...["early_body", "early_arms", "lean", "short_catch", "layback"].map(k => `The main thing to work on is ${TOPICS[k].title}.`),
   ...["catch", "drive", "finish", "rhythm", "posture"].map(a => `Okay, we'll work on your ${a}.`),
 ];
 const span = (a, b, f, step = 1) => { const o = []; for (let i = 0; a + i * step <= b + 1e-9; i++) o.push(f(a + i * step)); return o; }, dec = (a, b, f) => span(a * 10, b * 10, i => f((i / 10).toFixed(1)));
@@ -64,6 +71,7 @@ export function catalogue() {
     ...span(80, 200, s => `you're on ${saySplit(s)},`), ...span(80, 270, s => `average ${saySplit(s)},`), ...span(80, 240, s => `both halves at about ${saySplit(s)}.`), ...span(0, 4, n => `${n} off target.`),
     ...[",", "."].flatMap(e => [`0 metres${e}`, ...span(10, 990, n => `${n} metres${e}`, 10), ...span(10, 90, n => `and ${n} metres${e}`, 10), ...span(1, 42, n => `${n} thousand metres${e}`)]), ...span(1, 42, n => `${n} thousand`),
     ...span(0, 59, n => `${n} second${n === 1 ? "" : "s"}.`), ...span(1, 59, n => `${n} second${n === 1 ? "" : "s"},`), ...span(1, 59, n => `${n} seconds`), ...span(1, 180, n => `${mins(n)}.`), ...span(1, 60, n => `${mins(n)},`),
+    ...span(0, 100, n => `your body starts opening at ${n} percent of the drive.`, 5).slice(0, 6), ...span(0, 100, n => `your arms bend at ${n} percent of the drive.`, 5), ...span(0, 100, n => `your legs finish at ${n} percent.`, 5), ...span(5, 45, n => `you lean ${n} degrees to one side on average.`), ...span(3, 60, n => `you finish ${n} degrees past vertical.`), ...span(85, 180, n => `your knees only close to ${n} degrees at the catch.`, 5),
     ...span(2, 20, n => `${n} times,`), ...span(1, 100, n => `${n} strokes,`), ...span(1, 100, n => `${n} strokes left.`), ...span(1, 30, n => `lap ${n}.`), ...span(2, 15, n => `your split slipped by about ${n} seconds.`),
     ...dec(0.3, 2, x => `your recovery is ${x} times your drive.`), ...dec(1, 2.2, x => `aim for about ${x}.`), ...dec(0.3, 6, x => `right now your recovery is ${x} times as long as your drive.`), ...dec(1.2, 6, x => `your rate varies by ${x} beats over 8 strokes.`),
     ...span(4, 16, x => `moving about ${half(x)} metres a stroke.`, 0.5), ...dec(0.1, 6, x => `but each stroke went ${x} metres less far.`),

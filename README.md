@@ -21,6 +21,23 @@ After the first open it works with no signal. After any change, run `npm run bui
 - Tap any of the four small numbers to change what it shows. The padlock blocks splashes.
 - Turn the phone sideways for the landscape layout.
 
+## Beach sprint
+
+Switch to **Beach sprint** on the Row screen and mark the course: tap the map, or choose **Mark from the boat** and double-tap anywhere beside each buoy (hold for the finish). Buoys are raced nearest first from the start; tap a mark to set its turning side.
+
+- A red arrow points to the next buoy, then to the finish. Up means dead ahead. It can be turned off in Settings.
+- Hal calls the distance and which side to steer to. Rowers face backwards, so stroke side is on their right.
+- The last three strokes before a turn show 3, 2, 1 on amber, then TURN flashes red about 5 m out. Settings can move that to 3, 8 or 12 m.
+- The map comes from OpenStreetMap and keeps the parts you've viewed for a month. With no signal the course still shows on plain paper.
+
+`js/course.js` holds the steering, `js/map.js` the map. The simulated row runs a practice course.
+
+## Camera
+
+Turn it on under **Camera** on the Row screen. Hal finds the rower's body in each frame on the phone and reads the stroke from it; nothing is uploaded. Side-on, with feet and hands in view, he reads legs, body, arms, layback and the catch. Facing the rower the feet are usually hidden, so he only judges leaning. Films are saved with the session, up to 40 minutes at about 11 MB a minute.
+
+The body finder in `pose/` is Google's MediaPipe Pose Landmarker (lite), Apache 2.0. Phones fetch its 20 MB only when the camera is first used.
+
 ## Look and intro
 
 Everything comes from the logo intro, `media/intro.mp4`: paper, one ink, round lettering, and the figures, which were traced from the film into `js/art.js`. The intro plays each time the app opens, and its last drop of ink becomes the Start button. iPhones only allow sound after a tap, so it opens silent with a Sound on button. In Low Power Mode or with Reduce Motion on, the phone won't start it, so the logo shows with a Play intro button. Coming back after half an hour also counts as opening. Settings > Opening turns it off or plays it with sound.
@@ -37,7 +54,9 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 
 - Web apps lose GPS when the iPhone locks, so the app keeps the screen on. Recording with the screen off needs a native build.
 - No heart-rate straps: Safari has no Bluetooth.
-- Body technique cues need the unit's camera. Import a session's `strokes.csv` in the Log to see them.
+- Body technique cues need the camera on (see above), or a session's `strokes.csv` from the unit, imported in the Log.
+- The turn call is only as good as the phone's GPS, usually 3 to 5 m out on open water. Marks and times carry the same error.
+- iPhones don't tell web apps about volume-button presses, so buoys are marked by tapping the screen, by voice or with a Bluetooth clicker.
 - Tested with simulated and replayed signals, not yet in a boat. Check the first outings against a speedcoach you trust.
 
 ## Develop

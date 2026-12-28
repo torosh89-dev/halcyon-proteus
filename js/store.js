@@ -5,9 +5,9 @@ const mem = new Map();                                // fallback if storage is 
 let dbp;
 const open = () => dbp ??= new Promise(res => {
   try {
-    const r = indexedDB.open("proteus", 1);
-    r.onupgradeneeded = () => { r.result.createObjectStore("sessions", { keyPath: "id" }); r.result.createObjectStore("live"); };
-    r.onsuccess = () => res(r.result); r.onerror = () => res(null);
+    const r = indexedDB.open("proteus", 2);
+    r.onupgradeneeded = () => { const d = r.result, has = d.objectStoreNames; if (!has.contains("sessions")) d.createObjectStore("sessions", { keyPath: "id" }); if (!has.contains("live")) d.createObjectStore("live"); if (!has.contains("film")) d.createObjectStore("film"); };
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); }; r.onerror = () => res(null);
   } catch { res(null); }
 });
 const run = async (store, mode, fn) => {
@@ -17,12 +17,17 @@ const run = async (store, mode, fn) => {
 export const persistent = async () => !!(await open());
 export const saveSession = async s => { if (await open()) await run("sessions", "readwrite", o => o.put(s)); else mem.set(s.id, s); };
 export const allSessions = async () => ((await open()) ? await run("sessions", "readonly", o => o.getAll()) : [...mem.values()]).sort((a, b) => b.date - a.date);
-export const removeSession = async id => { if (await open()) await run("sessions", "readwrite", o => o.delete(id)); else mem.delete(id); };
+// Films are kept in pieces, so one cut short by a flat battery still plays.
+const pieces = id => IDBKeyRange.bound([id, 0], [id, Infinity]);
+export const addFilm = async (id, n, blob) => { if (!await open()) throw new Error("no storage"); return run("film", "readwrite", o => o.put(blob, [id, n])); };
+export const readFilm = async id => { const a = await open() ? await run("film", "readonly", o => o.getAll(pieces(id))) : []; return a.length ? new Blob(a, { type: a[0].type }) : null; };
+export const removeFilm = async id => { if (await open()) await run("film", "readwrite", o => o.delete(pieces(id))); };
+export const removeSession = async id => { await removeFilm(id).catch(() => {}); if (await open()) await run("sessions", "readwrite", o => o.delete(id)); else mem.delete(id); };
 export const saveLive = s => run("live", "readwrite", o => o.put(s, "now"));
 export const readLive = () => run("live", "readonly", o => o.get("now"));
 export const clearLive = () => run("live", "readwrite", o => o.delete("now"));
 
-const DEFAULTS = { theme: "day", voice: true, intro: true, chat: "normal", callEvery: 30, window: 3, autoExplain: true, rate: 0, split: 0, fields: ["dist", "time", "dps", "ratio"], workout: null, custom: null, gps: false, tip: false };
+const DEFAULTS = { theme: "day", voice: true, intro: true, chat: "normal", callEvery: 30, window: 3, autoExplain: true, rate: 0, split: 0, fields: ["dist", "time", "dps", "ratio"], workout: null, custom: null, gps: false, tip: false, mode: "row", course: { buoys: [], finish: null }, arrow: true, turnAt: 5, cox: false, camera: false, film: true, lens: "user" };
 export const settings = (() => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("proteus") || "{}") }; } catch { return { ...DEFAULTS }; } })();
 export const keep = patch => { Object.assign(settings, patch); try { localStorage.setItem("proteus", JSON.stringify(settings)); } catch { /* private mode */ } };
 

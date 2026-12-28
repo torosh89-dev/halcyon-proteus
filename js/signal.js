@@ -171,7 +171,8 @@ export class Simulator {
     let m = 0; for (let i = 0; i < 200; i++) m += boatSurge(this.period * i / 200, this.period, this.drive);
     this.mean = m / 200;
   }
-  /** Advance by dt. plan() → {rate, ratio, speed}, or rate 0 to rest. */
+  move(dt, turn) { this.head += turn; const d = this.v * dt; this.lat += d * Math.cos(this.head) / R / rad; this.lon += d * Math.sin(this.head) / (R * Math.cos(this.lat * rad)) / rad; }
+  /** Advance by dt. Set .steer(sim) → heading in radians to follow a course; .onYaw(t, alpha) then acts as the compass. plan() → {rate, ratio, speed}, or rate 0 to rest. */
   run(dt, plan, onImu, onFix) {
     for (this.goal += dt; this.t < this.goal;) {
       const p = plan(this.t), h = 1 / this.fs;
@@ -185,14 +186,12 @@ export class Simulator {
       const k = [this.gauss(this.noise), this.gauss(this.noise), this.gauss(this.noise)];
       k[this.axis] += this.sign * a;
       this.t += h;
+      if (this.steer) { const want = this.steer(this), e = want === null ? 0 : Math.atan2(Math.sin(want - this.head), Math.cos(want - this.head)); this.move(h, Math.max(-0.45 * h, Math.min(0.45 * h, e))); this.onYaw?.(this.t, -this.head / rad); }
       onImu(this.t, ...k);
       if (this.t >= this.nextFix) {
         this.nextFix += 1;
-        this.head += 0.004 * Math.sin(this.t / 95) + 0.0016;      // a gently bending river
-        const d = this.v;
-        this.lat += d * Math.cos(this.head) / R / rad;
-        this.lon += d * Math.sin(this.head) / (R * Math.cos(this.lat * rad)) / rad;
-        onFix({ t: this.t, lat: this.lat, lon: this.lon, speed: Math.max(0, this.v + this.gauss(0.03)), acc: 4 });
+        if (!this.steer) this.move(1, 0.004 * Math.sin(this.t / 95) + 0.0016);      // a gently bending river
+        onFix({ t: this.t, lat: this.lat, lon: this.lon, speed: Math.max(0, this.v + this.gauss(0.03)), acc: 4, ...(this.steer && { heading: ((this.head / rad) % 360 + 360) % 360 }) });
       }
     }
   }
