@@ -25,7 +25,7 @@ h2{font-size:23px;font-weight:600;margin:36px auto 10px;line-height:1.2}
 .mute{color:var(--mute)}.small{font-size:15px}.num{font-family:var(--num)}
 
 /* the figure at the head of each screen; it changes from one creature to the next */
-.fig{color:var(--ink);overflow:visible}
+.fig{color:var(--ink);overflow:visible;cursor:pointer;pointer-events:bounding-box;touch-action:manipulation}
 .top{display:grid;grid-template-columns:minmax(0,1fr) 132px;gap:16px;align-items:end;min-height:140px}
 .top .fig{width:132px;height:132px}.top .mute{margin-top:6px}
 

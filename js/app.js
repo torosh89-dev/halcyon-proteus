@@ -5,6 +5,7 @@ import { Session, amountText } from "./session.js";
 import * as S from "./store.js";
 import * as V from "./voice.js";
 import { art, figure, morph } from "./art.js";
+import "./play.js";
 import { playIntro, skipIntro } from "./intro.js";
 import { Chart } from "./map.js";
 import { camera as cam } from "./camera.js";

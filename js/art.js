@@ -15,16 +15,16 @@ export const art = (n, cls = "") => { const [w, h, d] = ART[n]; return `<svg cla
 const place = (n, top) => { const [w, h, d] = ART[n]; return `<path fill="currentColor" fill-rule="evenodd" transform="translate(${top ? (200 - w) / 2 : 200 - w} ${top ? (200 - h) / 2 : 200 - h})" d="${d}"/>`; };
 export const figure = (n, mid) => `<svg class="fig" viewBox="0 0 200 200" data-fig="${n}"${mid ? " data-mid" : ""} aria-hidden="true">${place(n, mid)}</svg>`;
 let run = 0;
-/** Ink runs from one figure into the next, as in the intro: both are blurred together, then hardened back to an edge. */
+/** Ink runs from one figure into the next, as in the intro: both are blurred together, then hardened back to an edge. Resolves when it has settled. */
 export function morph(svg, from, ms = 620) {
-  if (!svg || !from || from === svg.dataset.fig || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!svg || !from || from === svg.dataset.fig || matchMedia("(prefers-reduced-motion: reduce)").matches) return Promise.resolve();
   const id = ++run, mid = "mid" in svg.dataset, to = svg.dataset.fig, t0 = performance.now();
   svg.innerHTML = `<defs><filter id="ink" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="0"/><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 16 -6"/></filter></defs><g filter="url(#ink)"><g>${place(from, mid)}</g><g opacity="0">${place(to, mid)}</g><circle cx="${mid ? 100 : 125}" cy="${mid ? 100 : 130}" r="0" fill="currentColor"/></g>`;
   const blur = svg.querySelector("feGaussianBlur"), drop = svg.querySelector("circle"), [a, b] = svg.querySelectorAll("g > g"), ease = x => x * x * (3 - 2 * x);
-  const step = now => {
-    if (!svg.isConnected) return; const p = Math.min(1, (now - t0) / ms);
-    if (p >= 1 || id !== run) return void (svg.innerHTML = place(to, mid));
+  return new Promise(done => { const step = now => {
+    if (!svg.isConnected) return done(); const p = Math.min(1, (now - t0) / ms);
+    if (p >= 1 || id !== run) { svg.innerHTML = place(to, mid); return done(); }
     blur.setAttribute("stdDeviation", (Math.sin(Math.PI * p) * 9 + 0.3).toFixed(2)); drop.setAttribute("r", Math.max(0, Math.sin(Math.PI * p) * 46)); a.setAttribute("opacity", 1 - ease(Math.min(1, Math.max(0, (p - 0.2) / 0.55)))); b.setAttribute("opacity", ease(Math.min(1, Math.max(0, (p - 0.25) / 0.55)))); requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
+  requestAnimationFrame(step); });
 }
