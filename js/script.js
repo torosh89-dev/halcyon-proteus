@@ -1,6 +1,7 @@
 // Hal's recording script: turns any line he says into recorded phrases, one number each, and lists every phrase to record.
 // The screen always shows the exact line; the voice may round (1,287 metres is spoken as 1,290).
 import { TOPICS, PRAISE, DRIVE, saySplit } from "./hal.js";
+import { LINES, REFS, DAY_LINES, mainThing } from "./chat.js";
 
 const S = "((?:one|two|three|four|five) (?:flat|oh [a-z]+|\\d\\d))", D = "([\\d,]+)", T = "(?:(\\d+) minutes?)? ?(?:(\\d+)(?: seconds)?)?", N = "(\\d+)", X = "([\\d.]+)";
 const mins = n => `${n} minute${n === 1 ? "" : "s"}`, half = x => (Math.round(x * 2) / 2).toFixed(1).replace(".0", ""), secs = t => { const [m, s] = t.split(":"); return saySplit(m * 60 + +s); };
@@ -15,6 +16,10 @@ function time(m, s, end = ".") {
   return s && m < 20 ? [`${mins(m)},`, `${s}${end}`] : [`${mins(m)}${end}`];
 }
 const RULES = [
+  [`${D} metres so far\\.`, d => [...dist(d, ","), "so far."]],
+  [`${T} on the clock\\.`, (m, s) => [...time(m, s, ","), "on the clock."]],
+  [`that's (\\d+ seconds? a five hundred|a lot) (quicker|slower) than (.+)\\.`, (a, b, r) => [`that's ${a} ${b},`, `than ${r}.`]],
+  ["about the same split as (.+)\\.", r => ["about the same split,", `as ${r}.`]],
   [`${S}, rate ${N}\\.`, (s, n) => [`${s},`, `rate ${n}.`]],
   [`${S}, ${N} off target\\.`, (s, n) => [`${s},`, `${n} off target.`]],
   [`you're on ${S}, right on target\\.`, s => [`you're on ${s},`, "right on target."]],
@@ -60,6 +65,7 @@ const FIXED = [
   ...["early_body", "early_arms", "lean", "short_catch", "layback"].map(k => `The main thing to work on is ${TOPICS[k].title}.`),
   ...["catch", "drive", "finish", "rhythm", "posture"].map(a => `Okay, we'll work on your ${a}.`),
 ];
+FIXED.push(...Object.entries(LINES).filter(([k]) => k !== "lots").flatMap(([, v]) => v), ...DAY_LINES, ...REFS.flatMap(r => [`than ${r}.`, `as ${r}.`]), "that's a lot quicker,", "that's a lot slower,", ...Object.values(TOPICS).map(t => mainThing(t.title)));
 const span = (a, b, f, step = 1) => { const o = []; for (let i = 0; a + i * step <= b + 1e-9; i++) o.push(f(a + i * step)); return o; }, dec = (a, b, f) => span(a * 10, b * 10, i => f((i / 10).toFixed(1)));
 /** Every phrase Hal can need, most used first. */
 export function catalogue() {
@@ -76,6 +82,7 @@ export function catalogue() {
     ...dec(0.3, 2, x => `your recovery is ${x} times your drive.`), ...dec(1, 2.2, x => `aim for about ${x}.`), ...dec(0.3, 6, x => `right now your recovery is ${x} times as long as your drive.`), ...dec(1.2, 6, x => `your rate varies by ${x} beats over 8 strokes.`),
     ...span(4, 16, x => `moving about ${half(x)} metres a stroke.`, 0.5), ...dec(0.1, 6, x => `but each stroke went ${x} metres less far.`),
     ...span(1, 20, n => `you faded by ${n} second${n > 1 ? "s" : ""} a five hundred in the second half.`), ...span(1, 20, n => `negative split: the second half was ${n} second${n > 1 ? "s" : ""} a five hundred quicker.`),
+    ...["you're on", "holding"].flatMap(c => span(80, 300, s => `${c} ${saySplit(s)}.`)), ...span(10, 60, n => `you're at rate ${n}.`), ...span(10, 60, n => `${n} strokes a minute.`), ...["quicker", "slower"].flatMap(w => span(1, 20, n => `that's ${n} second${n > 1 ? "s" : ""} a five hundred ${w},`)), ...span(43, 150, n => `${n} thousand metres.`), ...span(43, 150, n => `${n} thousand`),
   ];
   return [...new Set(all)];
 }

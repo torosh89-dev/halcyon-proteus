@@ -3,3 +3,6 @@ node_modules/
 .claude/
 *.csv
 *.tcx
+unit/models/
+unit/models.part/
+__pycache__/

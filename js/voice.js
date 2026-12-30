@@ -4,7 +4,12 @@ import { phrases } from "./script.js";
 
 const DIR = "voice/", tts = window.speechSynthesis;
 let ctx = null, clips = null, blob = null, turn = 0, busyUntil = 0, playing = [], loading = null, decoded = new Map();
-export const voice = { state: "off", pct: 0, onchange: null, last: "" };
+export const voice = { state: "off", pct: 0, onchange: null, last: "", before: null };      // before(): called ahead of every line, to turn the microphone off
+let pending = 0, phoneUntil = 0; const secs = () => performance.now() / 1000;
+/** Is any of Hal's voice still coming, or about to? */
+export const talking = () => pending > 0 || (ctx?.state === "running" && busyUntil > ctx.currentTime) || (!!tts?.speaking && secs() < phoneUntil);
+/** Bluetooth and some phones play sound a little late. */
+export const lag = () => Math.min(ctx?.outputLatency || 0, 0.6);
 const set = (state, pct = voice.pct) => { voice.state = state; voice.pct = pct; voice.onchange?.(); };
 
 /** Fetch the recordings once, keep them for offline use, and drop older versions. */
@@ -44,16 +49,16 @@ async function clip(p) {
   const pad = b.sampleRate * 0.012, from = Math.max(0, s - pad) / b.sampleRate, out = { b, from, len: Math.min(a.length, e + pad * 3) / b.sampleRate - from };
   if (decoded.size > 150) decoded.delete(decoded.keys().next().value); decoded.set(p, out); return out;
 }
-export function hush() { turn++; for (const s of playing) try { s.stop(); } catch { /* already ended */ } playing = []; busyUntil = 0; tts?.cancel(); }
+export function hush() { turn++; for (const s of playing) try { s.stop(); } catch { /* already ended */ } playing = []; busyUntil = phoneUntil = 0; tts?.cancel(); }
 
 const pickVoice = () => { const v = tts?.getVoices() ?? []; return v.find(x => x.lang === "en-GB" && /daniel|ryan|george/i.test(x.name)) ?? v.find(x => x.lang === "en-GB") ?? v.find(x => x.lang.startsWith("en")); };
-function phoneVoice(text) { voice.last = "phone"; if (!tts) return; const u = new SpeechSynthesisUtterance(text); u.lang = "en-GB"; const v = pickVoice(); if (v) u.voice = v; u.rate = 1.08; tts.speak(u); }
+function phoneVoice(text) { voice.last = "phone"; if (!tts) return; const u = new SpeechSynthesisUtterance(text); u.lang = "en-GB"; const v = pickVoice(); if (v) u.voice = v; u.rate = 1.08; phoneUntil = Math.max(phoneUntil, secs()) + 2.5 + text.split(/\s+/).length * 0.5; tts.speak(u); }
 
 let line = Promise.resolve();
 export function speak(text, urgent) {
-  if (urgent) hush(); const mine = turn;
+  if (urgent) hush(); const mine = turn, off = voice.before?.(); pending++;
   return line = line.then(async () => {
-    if (mine !== turn) return;
+    await off; if (mine !== turn) return;
     const want = clips && ctx ? phrases(text) : []; let got = null;
     if (want.length && want.every(p => clips[p])) try { if (ctx.state !== "running") await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 300))]); if (ctx.state === "running") got = await Promise.all(want.map(clip)); } catch { got = null; }
     if (mine !== turn) return;
@@ -61,5 +66,5 @@ export function speak(text, urgent) {
     let t = Math.max(ctx.currentTime + 0.02, busyUntil + 0.25); voice.last = "recorded";
     got.forEach((c, i) => { const s = ctx.createBufferSource(); s.buffer = c.b; s.connect(ctx.destination); s.start(t, c.from, c.len); playing.push(s); s.onended = () => { playing = playing.filter(x => x !== s); }; t += c.len + (i === got.length - 1 ? 0 : /[.!?]$/.test(want[i]) ? 0.24 : want[i].endsWith(",") ? 0.07 : 0.02); });
     busyUntil = t;
-  }).catch(() => {});
+  }).catch(() => {}).finally(() => { pending--; });
 }

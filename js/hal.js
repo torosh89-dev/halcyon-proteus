@@ -104,7 +104,7 @@ export function evaluate(ctx) {
 // ---------------------------------------------------------------- cue timing: persistence, spacing, one thing at a time, praise
 
 export const CHAT = { quiet: [40, 12], normal: [18, 6], chatty: [9, 3] };
-export const PRAISE = ["Better. That's it.", "Good, that's the one.", "Yes, much better.", "That's it, hold that."];
+export const PRAISE = ["Better. That's it.", "Good, that's the one.", "Yes, much better.", "That's it, hold that.", "There it is.", "Lovely. Keep that.", "I felt that one. More of those."];
 export class CueEngine {
   constructor(level = "normal") { this.level = level; this.state = {}; this.lastT = -1e9; this.lastN = -1e3; this.on = null; this.pi = 0; }
   gap(t, n, k = 1) { const [s, m] = CHAT[this.level]; return t - this.lastT >= s * k && n - this.lastN >= m * k; }
@@ -186,7 +186,7 @@ export function debrief(strokes) {
 
 // ---------------------------------------------------------------- motivation
 
-export const DRIVE = ["Sit up, breathe out, and drive. Next ten are yours.", "Tired is where the work happens. Long and strong.", "Find the rhythm and let the boat run. You've got this.", "Ten strokes, all legs. Go!", "Strong catch, clean finish. Stroke by stroke.", "Relax the shoulders, keep the power on. Stay with it.", "This is the bit that makes you faster. Keep pushing."];
+export const DRIVE = ["Sit up, breathe out, and drive. Next ten are yours.", "Tired is where the work happens. Long and strong.", "Find the rhythm and let the boat run. You've got this.", "Ten strokes, all legs. Go!", "Strong catch, clean finish. Stroke by stroke.", "Relax the shoulders, keep the power on. Stay with it.", "This is the bit that makes you faster. Keep pushing.", "One stroke at a time. This one's the one that matters.", "Breathe, then squeeze. You have more than you think.", "Stay long. Let them see you row well when it hurts."];
 let di = 0;
 export function motivate({ strokes, remaining, split, dist }) {
   const facts = [], now = median(fin(strokes.slice(-8).map(x => x.split)));
@@ -228,7 +228,7 @@ const PATTERNS = [
   [/\bhow (am i|do i) look(ing)?\b|\bhow am i rowing\b|\bhow('?s| is) my (technique|stroke|rowing)\b|\bany (feedback|notes)\b|\bwhat should i (fix|work on)\b/, "technique"],
   [/\bmotivat|\bencourag|\bpump me up\b|\bkeep me going\b|\bi'?m (so |really )?(tired|dying|struggling|knackered|cooked|exhausted|hurting)\b|\bthis (hurts|is hard)\b|\bi can'?t (do|hold|keep)\b/, "motivate"],
   [/\b(stop|cancel|end|finish) (the |this )?(piece|workout|interval)\b|\beasy( there)?$|\bwind down\b/, "stop"],
-  [/\b(what'?s|what is|tell me) (my |the )?split\b|^split$/, "q_split"],
+  [/\b(what'?s|what is|tell me) (my |the )?split\b|^split$|\bmy split$/, "q_split"],
   [/\b(what'?s|what is|tell me) (my |the )?(stroke )?rat(e|ing)\b|^rate$/, "q_rate"],
   [/\bhow far\b.*\b(buoy|boy|finish|turn)\b|\bwhere'?s? (is )?(the |my )?(next )?(buoy|boy|finish)\b/, "q_mark"],
   [/\bhow far\b|\b(what'?s|what is|tell me) (my |the )?distance\b(?! per)|^distance$/, "q_dist"],
@@ -238,8 +238,19 @@ const PATTERNS = [
   [/\bunmute\b|\byou can talk\b/, "unmute"], [/\bmute\b|\bbe quiet\b|\bsilence\b|\bshut up\b/, "mute"],
   [/\brepeat\b|\bsay (that|it) again\b|\bpardon\b/, "repeat"],
 ];
+/** Lower case, no end punctuation, and without "Hey Hal", which often gets written as "hey how" or "hey hell". */
+const NAME = /^(?:(?:hey|hay|he|pay|say|day|they|okay|ok|k|a)[ ,.!-]+(hal+|halle?|haul|how|howl|howell|how'll|hell|held|hel|health|help|halp|hill|hull|hound|hail|pal|al)|hayhal|heyhal|k-?h(?:al+|ole|ow|ound)|hal|proteus)\b[ ,.!?-]*/;
+const PLAIN = t => t.toLowerCase().replace(/[’]/g, "'").trim().replace(/[?.!,]+$/, "");
+export const tidy = text => {
+  const t = PLAIN(text), m = t.match(NAME); if (!m) return t; const rest = t.slice(m[0].length);
+  return m[1] === "how" && /^(was|far|long|did|does|do|is|are|many|fast)\b/.test(rest) && !/[,.!?]/.test(m[0]) ? `how ${rest}` : rest;      // "hey how was my last row" lost the name, not the question
+};
+/** Speech only: words that wind and water turn into something else, when only one of them makes sense in a boat. */
+export const mend = text => text.replace(/\blast (run|room|road|rope|roll|roe|breath)\b/gi, "last row").replace(/\b(a|another|the) (drink|trip|trill|grill|dril|drills)\b/gi, "$1 drill").replace(/\b(late|raid|wait|ray|raped|ranked|great|eight|right) (?=(?:to )?(?:[1-4]\d|twenty|thirty|eighteen|sixteen)\b)/gi, "rate ").replace(/\b(rate(?: to)? \d\d)(?:s|th)\b/gi, "$1").replace(/\bmotivate (meat|meet|need)\b/gi, "motivate me").replace(/\bmy (smit|spit|sleep|slit|split|splits)\b/gi, "my split");
+/** Is this something Hal knows how to do or talk about? */
+export const known = text => { const p = parse(text); return p.name !== "question" || !!matchTopic(p.q); };
 export function parse(text) {
-  const t = text.toLowerCase().replace(/[’]/g, "'").trim().replace(/[?.!]+$/, "").replace(/^(hey |ok |okay )?(hal|proteus)\b[, ]*/, "");
+  const t = tidy(text);
   let m = t.match(new RegExp(`\\b(?:rate|rating)(?: of| to| at)? ${NUM}`));
   if (m) { const n = toNumber(m[1]); if (n >= 12 && n <= 50) return { name: "set_rate", n }; }
   m = t.match(/\b(?:split|pace)(?: of| to)? ([\w: .]+)$/);

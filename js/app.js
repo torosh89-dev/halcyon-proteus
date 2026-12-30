@@ -3,7 +3,7 @@ import { Simulator, splitOf } from "./signal.js";
 import * as H from "./hal.js";
 import { Session, amountText } from "./session.js";
 import * as S from "./store.js";
-import * as V from "./voice.js";
+import * as V from "./voice.js"; import { follow } from "./chat.js"; import { Ear } from "./ear.js"; import { findUnit } from "./unit.js";
 import { art, figure, morph } from "./art.js";
 import "./play.js";
 import { playIntro, skipIntro } from "./intro.js";
@@ -26,7 +26,7 @@ let toastT; const toast = t => { const e = $("#toast"); e.textContent = t; e.cla
 const sheet = $("#sheet");
 function openSheet(title, body, done = "Close") { sheet.innerHTML = `<div class="sh"><h2>${esc(title)}</h2><button data-close>${done}</button></div>${body}`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 sheet.addEventListener("click", e => { if (e.target === sheet || e.target.closest("[data-close]")) sheet.close(); });
-sheet.addEventListener("close", () => { stopListening(); sheet.onclick = null; });
+sheet.addEventListener("close", () => { if (live?.kept) live.kept = false; else ear.end(); sheet.onclick = null; });
 
 // ---------------------------------------------------------------- phone sensors
 
@@ -68,15 +68,35 @@ let wake; const keepAwake = async () => { try { wake = await navigator.wakeLock?
 const voiceText = () => ({ ready: "Recorded voice, saved for offline", loading: `Saving Hal's voice: ${V.voice.pct}%` })[V.voice.state] ?? "Using this phone's voice";
 V.voice.onchange = () => { const e = $("#vstate"); if (e) e.textContent = voiceText(); };
 const speak = (text, urgent) => { if (cfg.voice) V.speak(text, urgent); };
-const Rec = window.SpeechRecognition ?? window.webkitSpeechRecognition; let rec = null;
-function stopListening() { try { rec?.abort(); } catch { /* already stopped */ } if (rec) V.audioMode("playback"); rec = null; }
-function listen(onText, onState) {
-  stopListening(); if (!Rec) return onState("off");
+const Rec = window.SpeechRecognition ?? window.webkitSpeechRecognition; let rec = null, unit = null;
+function closeMic() {
+  if (unit) return unit.mic("off"); const r = rec; rec = null; if (!r) return;
+  return new Promise(done => { const end = () => { if (!rec) V.audioMode("playback"); done(); }; r.onend = end; setTimeout(end, 250); r.onresult = r.onerror = null; try { r.abort(); } catch { end(); } });
+}
+function openMic() {
+  if (unit) { unit.mic("listen"); return true; } if (!Rec) return false;
   try {
-    V.audioMode("auto"); rec = new Rec(); rec.lang = "en-GB"; rec.interimResults = true;
-    rec.onresult = e => { const r = e.results[e.results.length - 1]; onState("hearing", r[0].transcript); if (r.isFinal) onText(r[0].transcript); };
-    rec.onerror = e => { if (e.error !== "aborted") onState("off"); }; rec.onend = () => onState("ended"); rec.start(); onState("on");
-  } catch { onState("off"); }
+    V.audioMode("auto"); const r = rec = new Rec(); r.lang = "en-GB"; r.interimResults = true;
+    r.onresult = e => { if (r !== rec) return; const x = e.results[e.results.length - 1]; if (x.isFinal) { const t = ear.heard(x[0].transcript); if (t) tell(t, true); } else ear.hearing(x[0].transcript); };
+    r.onerror = e => { if (r === rec && !["no-speech", "aborted"].includes(e.error)) { rec = null; V.audioMode("playback"); ear.dropped(true); } }; r.onend = () => { if (r === rec) { rec = null; V.audioMode("playback"); ear.dropped(); } }; r.start(); return true;
+  } catch { rec = null; V.audioMode("playback"); return false; }
+}
+/** The microphone is only ever on when Hal is silent. He hears one question, answers, then listens for a follow-up. */
+const ear = new Ear({
+  start: openMic, stop: closeMic, talking: V.talking, tail: () => 0.35 + V.lag(), waiting: () => !!live?.s.more, follow: () => cfg.followUp,
+  onstate: (st, text) => {
+    if (live) { live.s.listening = st === "open" || st === "hearing"; live.mic = st === "hearing" ? `“${esc(text)}”` : st === "open" ? "Listening…" : ""; live.painted = 0; }
+    const h = $("#hear"); if (h) h.textContent = st === "hearing" ? `“${text}”` : st === "open" ? "Listening…" : st === "off" || st === "blocked" ? "Tap a question, or type one." : "One moment…";
+  },
+});
+V.voice.before = () => { const off = ear.shut(); return unit ? unit.mic("off") : off; };
+findUnit(m => { if (!live || V.talking()) return; if (m.type === "wake") ear.open(); if (m.type === "hearing") ear.hearing("…"); if (m.type === "text") { if (m.maybe && !follow(H.tidy(H.mend(m.text)), null) && !H.known(H.mend(m.text))) return; if (m.wake) ear.open(); const t = ear.heard(m.text); if (t) tell(t, true); } }).then(u => { unit = u; });
+/** Pass a question or command to Hal, and apply anything he changed. */
+function tell(t, spoken = false) {
+  t = t.trim(); if (!t || !live) return; if (sheet.open) { live.kept = true; sheet.close(); }
+  if (!spoken) cfg.followUp ? ear.shut() : ear.end();
+  const r = live.s.hear(t, spoken); if (r.course && !live.sim) keep({ course: r.course });
+  if (r.mute !== undefined) { keep({ voice: !r.mute }); r.mute ? V.hush() : V.unlock(); $("[data-a=voice]", box).classList.toggle("off", r.mute); if (r.mute) ear.end(); } live.painted = 0;
 }
 
 // ---------------------------------------------------------------- home
@@ -133,11 +153,11 @@ const TABS = {
     const sw = (k, t, d) => `<button class="item" role="switch" aria-checked="${!!cfg[k]}" data-sw="${k}"><span><b>${t}</b><small>${d}</small></span><span class="sw"></span></button>`;
     const seg = (k, t, o) => `<div class="item"><b>${t}</b><div class="seg">${o.map(([v, l]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${String(cfg[k]) === String(v)}">${l}</button>`).join("")}</div></div>`;
     view.innerHTML = `<header class="top"><h1>Settings</h1>${figure("seal")}</header><h2>Screen</h2><div class="group">${seg("theme", "Display", [["day", "Daylight"], ["night", "Night"]])}${seg("window", "Split average", [[3, "3 s"], [6, "6 s"], [10, "10 s"]])}</div>
-      <h2>Hal</h2><div class="group">${sw("voice", "Spoken coaching", `<span id="vstate">${voiceText()}</span>`)}${seg("chat", "Cues", [["quiet", "Few"], ["normal", "Some"], ["chatty", "Many"]])}${sw("autoExplain", "Explain at rest", "When a cue isn't working, Hal goes deeper once you paddle")}${seg("callEvery", "Call split and rate<small>Every so many strokes</small>", [[0, "Off"], [30, "30"], [60, "60"]])}</div>
+      <h2>Hal</h2><div class="group">${sw("voice", "Spoken coaching", `<span id="vstate">${voiceText()}</span>`)}${seg("chat", "Cues", [["quiet", "Few"], ["normal", "Some"], ["chatty", "Many"]])}${sw("autoExplain", "Explain at rest", "When a cue isn't working, Hal goes deeper once you paddle")}${sw("followUp", "Listen for follow-ups", "After an answer, Hal listens for a few seconds. The microphone is off while he talks")}${seg("callEvery", "Call split and rate<small>Every so many strokes</small>", [[0, "Off"], [30, "30"], [60, "60"]])}</div>
       <h2>Beach sprint</h2><div class="group">${sw("arrow", "Big red arrow", "Points to the next buoy, then the finish")}${seg("turnAt", "Call the turn<small>Metres from the buoy</small>", [[3, "3"], [5, "5"], [8, "8"], [12, "12"]])}${seg("cox", "Phone faces", [[0, "Rower"], [1, "Cox"]])}</div>
       <h2>Opening</h2><div class="group">${sw("intro", "Logo intro", "Plays each time you open the app")}<button class="item" data-a="intro"><span><b>Play it now</b><small>With sound</small></span><span class="mute" aria-hidden="true">›</span></button></div>
       <h2>Mounting your phone</h2><p class="mute">Fix it firmly to the boat, at any angle, in a waterproof case. Stroke rate comes from the boat's movement, so a loose phone or a pocket gives poor readings. Hal finds the bow direction in your first few strokes.</p>
-      <h2>Good to know</h2><p class="mute">Keep the app open while you row: iPhones stop GPS for web apps when the screen locks, so Proteus keeps the screen on. With the camera off, Hal coaches rate, split, rhythm and slide control. Turn it on to add body technique. The picture is studied on this phone and never leaves it.</p><p class="mute" style="margin-top:10px">The course map loads from OpenStreetMap, which sees the area you look at. Your sessions, films and marked courses stay on this phone. Export the ones you want to keep from the Log.</p>`;
+      <h2>Good to know</h2><p class="mute">Keep the app open while you row: iPhones stop GPS for web apps when the screen locks, so Proteus keeps the screen on. With the camera off, Hal coaches rate, split, rhythm and slide control. Turn it on to add body technique. The picture is studied on this phone and never leaves it.</p><p class="mute" style="margin-top:10px">The course map loads from OpenStreetMap, which sees the area you look at. Your sessions, films and marked courses stay on this phone. Export the ones you want to keep from the Log.</p><p class="mute" style="margin-top:10px">When you talk to Hal, your phone's speech service turns it into words, and may send the sound to Apple or Google to do it. Typing or tapping a question doesn't.</p>`;
   },
 };
 const reply = a => { $("#ans").innerHTML = `<div class="ans">${(a ?? ["I don't know that one. Try the catch, the slide, rate, breathing or boat check."]).map(x => `<p>${esc(x)}</p>`).join("")}</div>`; };
@@ -269,7 +289,7 @@ async function start(sim) {
   keepAwake();
   if (filming) filming = await filming;
   const src = sim ? new Simulator({ seed: Date.now() % 9999 }) : null, t0 = sim ? 0 : clock();
-  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind !== "you" && (!live?.sim || live.x === 1)) speak(line.text, line.kind === "call" || line.kind === "answer"); });
+  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, history: sessions, ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind !== "you" && (!live?.sim || live.x === 1)) speak(line.text, line.kind === "call" || line.kind === "answer"); });
   if (sim && beach) { src.head = 60 * Math.PI / 180; src.steer = x => steer(s.nav, x); src.onYaw = (t, a) => s.nav.yaw(t, a, 90, 0); }
   live = { s, sim: src, x: 1, page: 0, pages: [...(beach ? ["Course", "Map", "Numbers"] : ["Numbers", "Piece"]), ...(filming ? ["Camera"] : []), "Stroke", "Hal"], last: performance.now(), saved: performance.now(), motion };
   if (!sim && fresh()) s.fix({ ...gps.fix, t: gps.fix.t });
@@ -279,6 +299,7 @@ async function start(sim) {
     if (cfg.film && cam.film(String(s.wall), toast)) s.film = clock();
   }
   if (!beach && cfg.workout?.kind) { s.startWorkout(cfg.workout); goPage("Piece"); }
+  if (!beach && !cfg.workout?.kind) s.say(s.chat.greet(), "answer", 2);
   live.timer = setInterval(loop, 100); loop();
   if (!sim && !motion) toast("Motion access is off, so there's no stroke rate. Allow Motion for this site, then start again.");
   else if (!sim) setTimeout(() => { if (live && !live.sim && !motionSeen) toast("This device has no motion sensor, so there's no stroke rate."); }, 4000);
@@ -306,6 +327,7 @@ function loop() {
   if (live.sim) { for (let left = dt * live.x; left > 1e-6; left -= 0.1) { live.sim.run(Math.min(left, 0.1), plan, (...a) => s.imu(...a), f => s.fix(f)); s.tick(live.sim.t); } }
   else { s.tick(clock()); if (now - live.saved > 15000 && s.strokes.length > 5) { live.saved = now; S.saveLive(s.record()).catch(() => {}); } }
   if (s.pieces.phase !== live.phase) { if (live.phase !== undefined && s.pieces.phase === "pending") goPage("Piece"); live.phase = s.pieces.phase; }
+  ear.tick(); if (unit) unit.mic(V.talking() || (ear.want && !ear.on) ? "off" : ear.on ? "listen" : "wake");
   paint();
 }
 
@@ -352,8 +374,9 @@ function paint() {
   put("#l-chk", nf(s.last?.check, 1)); put("#l-drv", s.last ? `${nf(s.last.drive, 2)}s` : "–"); put("#l-rec", s.last ? `${nf(s.last.rec, 2)}s` : "–");
   if (live.pages.includes("Piece")) paintPiece(s);
   if (live.talkN !== s.talk.length) { live.talkN = s.talk.length; const t = s.talk.slice(-9).reverse(); $("#l-hal", box).innerHTML = `<span class="lab">Hal</span>${t.length ? t.map(x => `<p class="${x.kind === "you" ? "you" : ""}">${x.kind === "you" ? "You: " : ""}${esc(x.text)}</p>`).join("") : "<p>I'll coach once you've found your rhythm.</p>"}`; }
-  const line = s.talk.at(-1), on = !s.paused && line && line.kind !== "you" && s.now < Math.max(s.speakingUntil, line.t + 4), cue = $("#l-cue", box), html = s.paused ? "Paused" : on && live.pages[live.page] !== "Hal" ? esc(line.text) : `<span>${s.det?.calibrated || !s.elapsed ? live.pages[live.page] : !live.sim && (!live.motion || (!motionSeen && s.elapsed > 4)) ? "Motion is off: no stroke rate" : !Number.isFinite(rate) ? "Finding your stroke…" : live.pages[live.page]}</span><span class="dots">${live.pages.map((_, i) => `<i class="${i === live.page ? "on" : ""}"></i>`).join("")}</span>`;
-  if (live.cue !== html) { live.cue = html; cue.innerHTML = html; cue.classList.toggle("idle", !s.paused && !(on && live.pages[live.page] !== "Hal")); }
+  const line = s.talk.at(-1), on = !s.paused && line && line.kind !== "you" && s.now < Math.max(s.speakingUntil, line.t + 4), cue = $("#l-cue", box), html = s.paused ? "Paused" : live.mic ? live.mic : on && live.pages[live.page] !== "Hal" ? esc(line.text) : `<span>${s.det?.calibrated || !s.elapsed ? live.pages[live.page] : !live.sim && (!live.motion || (!motionSeen && s.elapsed > 4)) ? "Motion is off: no stroke rate" : !Number.isFinite(rate) ? "Finding your stroke…" : live.pages[live.page]}</span><span class="dots">${live.pages.map((_, i) => `<i class="${i === live.page ? "on" : ""}"></i>`).join("")}</span>`;
+  if (live.cue !== html) { live.cue = html; cue.innerHTML = html; cue.classList.toggle("idle", !s.paused && !live.mic && !(on && live.pages[live.page] !== "Hal")); }
+  $(".key.talk", box)?.classList.toggle("on", !!live.mic);
   const keys = s.paused ? "p" : "r";
   if (live.keys !== keys) { live.keys = keys; $("#l-keys", box).innerHTML = s.paused ? `<button class="key" data-a="toggle"><i>${I.play}</i>Resume</button><button class="key" data-a="finish"><i>${I.flag}</i>Finish</button>` : `<button class="key" data-a="toggle"><i>${I.pause}</i>Start/Stop</button><button class="key" data-a="mode" aria-label="Mode. Hold for a lap"><i>${I.next}</i>Mode/Lap</button><button class="key talk" data-a="talk"><i>${I.mic}</i>Talk</button>`; }
 }
@@ -425,24 +448,22 @@ function lock() {
 }
 
 function talk() {
-  const quick = [...(live.s.nav ? ["How far to the buoy?", "Go again", "Mark the buoy", "Mark the finish"] : []), "What's my split?", "How's my technique?", "Why?", "Give me a drill", "Motivate me", "Five hundred metre piece", "Stop the piece", "Talk less", "Talk more"];
+  const quick = [...(live.s.nav ? ["How far to the buoy?", "Go again", "Mark the buoy", "Mark the finish"] : []), "What's my split?", "How's my technique?", "How was my last row?", "Am I faster than last time?", "Why?", "Give me a drill", "Motivate me", "Five hundred metre piece", "Stop the piece", "Talk less", "Talk more"];
   openSheet("Ask Hal", `<p id="hear" style="font-size:20px;font-weight:600;min-height:29px;margin-bottom:14px" aria-live="polite"></p><div class="wrap">${quick.map(q => `<button class="chip" data-say="${q}">${q}</button>`).join("")}</div><form class="ask" style="margin-bottom:0"><input id="say" placeholder="Or type: rate 24" enterkeyhint="send" autocomplete="off" aria-label="Say to Hal"><button>Ask</button></form>`);
-  const say = t => { t = t.trim(); if (!t || !live) return; sheet.close(); const r = live.s.hear(t); if (r.course && !live.sim) keep({ course: r.course }); if (r.mute !== undefined) { keep({ voice: !r.mute }); r.mute ? V.hush() : V.unlock(); $("[data-a=voice]", box).classList.toggle("off", r.mute); } live.painted = 0; };
-  sheet.onclick = e => { const q = e.target.closest("[data-say]")?.dataset.say; if (q) say(q); };
-  $(".ask", sheet).onsubmit = e => { e.preventDefault(); say($("#say").value); };
-  document.activeElement?.blur?.();
-  listen(say, (st, t) => { const h = $("#hear"); if (h) h.textContent = st === "hearing" ? `“${t}”` : st === "on" ? "Listening…" : "Tap a question, or type one."; });
+  sheet.onclick = e => { const q = e.target.closest("[data-say]")?.dataset.say; if (q) tell(q); };
+  $(".ask", sheet).onsubmit = e => { e.preventDefault(); tell($("#say").value); };
+  document.activeElement?.blur?.(); V.hush(); live.s.deep = []; ear.open();      // tapping Talk also interrupts him
 }
 
 async function finish() {
-  const s = live.s; clearInterval(live.timer); V.hush(); live.chart?.stop(); cam.onframe = null; try { wake?.release(); } catch { /* gone */ }
+  const s = live.s; clearInterval(live.timer); ear.end(); unit?.mic("off"); V.hush(); live.chart?.stop(); cam.onframe = null; try { wake?.release(); } catch { /* gone */ }
   const r = s.record(); live = null; if (s.film) r.film = !!await cam.endFilm(); cam.off(); box.hidden = true; box.innerHTML = ""; S.clearLive().catch(() => {});
   if (r.strokes.length < 3 && r.dist < 50) { S.removeFilm(r.id).catch(() => {}); toast("Too short to save."); return render(); }
   try { await S.saveSession(r); } catch { toast("This phone's storage is full, so the session couldn't be saved. Export it now."); }
   sessions = await S.allSessions().catch(() => [r]); if (!sessions.some(x => x.id === r.id)) sessions.unshift(r);
   render(); showSession(r.id);
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && live) keepAwake(); else if (live && !live.sim && live.s.strokes.length > 5) S.saveLive(live.s.record()).catch(() => {}); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState !== "visible") ear.end(); if (document.visibilityState === "visible" && live) keepAwake(); else if (live && !live.sim && live.s.strokes.length > 5) S.saveLive(live.s.record()).catch(() => {}); });
 document.addEventListener("keydown", e => {
   if (!live || sheet.open || e.target.closest("button,input")) return;
   if (e.key === "ArrowRight" || e.key === "ArrowLeft") goPage((live.page + (e.key === "ArrowRight" ? 1 : live.pages.length - 1)) % live.pages.length);

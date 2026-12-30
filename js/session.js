@@ -1,6 +1,6 @@
 // One outing: fuses strokes, GPS, the workout and Hal. No DOM here, so tests can drive it.
 import { StrokeDetector, SplitTracker, splitOf } from "./signal.js";
-import * as H from "./hal.js";
+import * as H from "./hal.js"; import { Chat, follow } from "./chat.js";
 import { Navigator } from "./course.js";
 import { readStroke } from "./body.js";
 
@@ -72,10 +72,12 @@ export class Session {
     this.strokes = []; this.talk = []; this.laps = []; this.notes = []; this.pieces = new Pieces();
     this.cues = new H.CueEngine(this.cfg.chat); this.findings = []; this.reviews = []; this.explained = {};
     this.rate = this.cfg.rate || null; this.split = this.cfg.split || null; this.focus = null;
-    this.deep = []; this.speakingUntil = 0; this.later = []; this.onTalk = onTalk;
+    this.deep = []; this.speakingUntil = 0; this.later = []; this.onTalk = onTalk; this.listening = false; this.chat = new Chat(this, this.cfg.history, this.cfg.rnd);
     this.wave = []; this.curves = []; this.shown = 0; this.lastStrokeT = -1e9; this.lastCatchSeen = null; this.lastCall = 0;
     this.nav = this.cfg.course?.buoys?.length ? new Navigator(this.cfg.course, { turnAt: this.cfg.turnAt, cox: this.cfg.cox }) : null; this.frames = [];
   }
+  /** Has Hal got more to say in a moment? The microphone stays off until he's finished. */
+  get more() { return this.deep.length > 0 || this.later.length > 0; }
   get paused() { return this.pausedAt !== null; }
   get elapsed() { return (this.pausedAt ?? this.now) - this.t0 - this.pausedFor; }
   get distance() { return this.shown; }
@@ -121,11 +123,11 @@ export class Session {
     const w = this.wave.filter(p => p[0] >= e.start - 0.15 && p[0] <= e.t);
     if (w.length > 20) { this.curves.push(Array.from({ length: 64 }, (_, i) => w[Math.min(w.length - 1, Math.round(i / 63 * (w.length - 1)))][1])); if (this.curves.length > 10) this.curves.shift(); }
     this.findings = H.evaluate({ strokes: this.strokes.slice(-20), rate: this.rate, split: this.split, inPiece: this.pieces.active, focus: this.focus });
-    const busy = this.now < this.speakingUntil;
+    const busy = this.now < this.speakingUntil; if (this.listening) return;      // the rower may be talking: coaching waits, course and piece calls don't
     if (this.deep.length && !this.resting) { if (rec.n % 2 === 0 && !busy && !this.pieces.active) this.say(this.deep.shift(), "explain", e.drive); return; }
     if (busy || this.pieces.phase === "pending" || (this.nav && !this.nav.done && (this.nav.count < 4 || this.nav.view?.dist < 60))) return;      // near a buoy, only the course talks
     const cue = this.cues.onStroke(e.t, rec.n, this.findings);
-    if (cue) return this.say(cue.text, cue.kind, e.drive);
+    if (cue) { if (cue.kind === "cue" && H.TOPICS[cue.key]) this.chat.about({ kind: "topic", topic: cue.key }); return this.say(cue.text, cue.kind, e.drive); }
     if (this.cfg.callEvery && !this.nav && !this.pieces.active && rec.n - this.lastCall >= this.cfg.callEvery && Number.isFinite(rec.split)) { this.lastCall = rec.n; this.say(this.numbers(), "call", e.drive); }
   }
   numbers() { const r = this.strokes.slice(-6); return `${H.saySplit(H.median(r.map(x => x.split).filter(Number.isFinite)))}, rate ${Math.round(H.median(r.map(x => x.rate)))}.`; }
@@ -142,7 +144,7 @@ export class Session {
     this.later = this.later.filter(l => { if (l.at > t) return true; this.emit(l.text, l.kind); return false; });
     if (this.resting && !this.pieces.active && t >= this.speakingUntil + 0.4) {
       if (this.deep.length) this.emit(this.deep.shift(), "explain");
-      else if (this.cfg.autoExplain && this.strokes.length > 20 && this.pieces.phase === "idle") {
+      else if (this.cfg.autoExplain && !this.listening && this.strokes.length > 20 && this.pieces.phase === "idle") {
         const f = this.findings.find(x => this.cues.state[x.key]?.times >= 2 && x.area !== "rate" && x.area !== "split");
         if (f && t - (this.explained[f.key] ?? -1e9) > 300) { this.explained[f.key] = t; this.deep = H.explain(f, true); }
       }
@@ -151,7 +153,7 @@ export class Session {
   pieceDone(r) {
     const s = this.strokes.slice(r.n0); r.rate = H.mean(s.map(x => x.rate)); r.strokes = s.length; r.review = H.pieceReview(s); this.reviews.push(r.review);
     this.say(`${r.stopped ? "Piece stopped." : "Piece done."} ${Math.round(r.dist)} metres in ${H.sayTime(r.time)}. Average ${H.saySplit(r.split)}${s.length ? `, rate ${Math.round(r.rate)}` : ""}.`, "call");
-    this.deep = [...r.review];
+    this.deep = [...r.review]; if (!r.stopped) this.chat.about({ kind: "piece", back: 0 });
   }
   lap() {
     const p = this.laps.at(-1) ?? { el: 0, dist: 0 }, l = { el: this.elapsed, dist: this.shown }; l.time = l.el - p.el; l.len = l.dist - p.dist; l.split = l.len > 5 ? l.time / l.len * 500 : NaN;
@@ -167,23 +169,29 @@ export class Session {
   startWorkout(w) { if (w.rate) this.rate = w.rate; if (w.split) this.split = w.split; this.deep = []; const text = this.pieces.request(w); this.say(text, "answer"); }
 
   /** Something the rower said or tapped. Returns settings the app should apply, if any. */
-  hear(text) {
-    this.emit(text, "you");
-    const it = H.parse(text), r = this.strokes.slice(-6), say = x => this.say(x, "answer"), deep = x => { this.deep = x.slice(1); this.say(x[0], "explain"); };
-    const f = this.findings.find(x => x.key === this.cues.on) ?? this.findings[0];
+  hear(text, spoken = false) {
+    if (spoken) text = H.mend(text);
+    this.emit(text, "you"); this.deep = [];
+    const chat = this.chat, f1 = follow(H.tidy(text), chat.ctx), plain = f1 ? null : H.parse(text), re = chat.reply(f1 ?? plain);
+    if (f1 || re) chat.missed = false;
+    if (re?.piece) { this.startWorkout(re.piece); return {}; }
+    if (re?.say) { this.say(re.say, "answer"); return {}; }
+    if (re?.deep) { this.deep = re.deep.slice(1); this.say(re.deep[0], "explain"); return {}; }
+    const it = plain ?? (re?.again ? { name: re.again } : f1), r = this.strokes.slice(-6), say = x => this.say(x, "answer"), deep = x => { this.deep = x.slice(1); this.say(x[0], "explain"); };
+    const f = this.findings.find(x => x.key === chat.ctx?.topic) ?? this.findings.find(x => x.key === this.cues.on) ?? this.findings[0];
     switch (it.name) {
-      case "q_split": { const v = r.map(x => x.split).filter(Number.isFinite); const s = v.length ? H.median(v) : splitOf(this.speed); say(Number.isFinite(s) ? `${H.saySplit(s)}.` : "No GPS split yet."); break; }
-      case "q_rate": say(r.length ? `Rate ${Math.round(H.median(r.map(x => x.rate)))}.` : "No strokes yet."); break;
-      case "q_dist": say(`${Math.round(this.shown).toLocaleString("en-GB")} metres.`); break;
-      case "q_time": say(`${H.sayTime(this.elapsed)}.`); break;
+      case "q_split": { const v = r.map(x => x.split).filter(Number.isFinite); const s = v.length ? H.median(v) : splitOf(this.speed); say(Number.isFinite(s) ? chat.split(s) : "No GPS split yet."); break; }
+      case "q_rate": say(r.length ? chat.rate(Math.round(H.median(r.map(x => x.rate)))) : "No strokes yet."); break;
+      case "q_dist": say(chat.dist(this.shown)); break;
+      case "q_time": say(chat.time(this.elapsed)); break;
       case "summary": say(r.length ? `${Math.round(this.shown).toLocaleString("en-GB")} metres in ${H.sayTime(this.elapsed)}. ${this.numbers()}` : "No strokes yet."); break;
-      case "technique": deep(H.report(this.strokes, this.findings)); break;
-      case "explain": f ? deep(H.explain(f, this.resting)) : say("Nothing to explain right now. Your stroke looks good."); break;
+      case "technique": { const k = this.findings.find(x => x.area !== "rate" && x.area !== "split")?.key, a = H.report(this.strokes, this.findings); deep(k ? chat.offer(a, k) : a); break; }
+      case "explain": f ? deep(H.TOPICS[f.key] ? chat.offer(H.explain(f, this.resting), f.key) : H.explain(f, this.resting)) : say("Nothing to explain right now. Your stroke looks good."); break;
       case "drill": say(H.TOPICS[f?.key]?.drill || "Paddle at light pressure and focus on a long, relaxed stroke."); break;
       case "review": this.reviews.at(-1)?.length ? deep(this.reviews.at(-1)) : say("No finished piece to review yet."); break;
       case "motivate": this.say(H.motivate({ strokes: this.strokes, remaining: this.pieces.active ? { kind: this.pieces.w.kind, rem: this.pieces.remaining(this.state) } : null, split: this.split, dist: this.shown }), "call"); break;
-      case "set_rate": this.rate = it.n; say(`Target rate ${it.n}.`); break;
-      case "set_split": this.split = it.n; say(`Target split ${H.saySplit(it.n)}.`); break;
+      case "set_rate": this.rate = it.n; say(chat.target("rate", it.n)); break;
+      case "set_split": this.split = it.n; say(chat.target("split", it.n)); break;
       case "piece": this.startWorkout({ kind: it.kind, amount: it.amount }); break;
       case "stop": { const p = this.pieces.stop(this.state); p ? this.pieceDone(p) : say("Easy there. Nice work."); break; }
       case "focus": this.focus = it.area; say(`Okay, we'll work on your ${it.area}.`); break;
@@ -195,7 +203,11 @@ export class Session {
       case "mute": return { mute: true };
       case "unmute": say("I'm back."); return { mute: false };
       case "repeat": { const l = this.talk.filter(x => x.kind !== "you").at(-1); say(l?.text ?? "I haven't said anything yet."); break; }
-      default: { const a = H.answer(it.q, this.strokes, this.findings, this.resting); if (a) deep(a); else { this.notes.push(it.q); say("I don't know that one yet. I've saved it to your session notes."); } }
+      default: {
+        const a = H.answer(it.q, this.strokes, this.findings, this.resting); if (a) { chat.missed = false; deep(chat.offer(a, H.matchTopic(it.q).key)); break; }
+        if (spoken && !chat.missed) { chat.missed = true; say(chat.pick("missed")); break; }      // wind and water garble words, so ask once before giving up
+        chat.missed = false; this.notes.push(it.q); say(chat.pick("unknown"));
+      }
     }
     return {};
   }

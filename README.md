@@ -18,6 +18,8 @@ After the first open it works with no signal. After any change, run `npm run bui
 - Start/Stop pauses. While paused you get Resume and Finish.
 - Mode/Lap changes page; hold it for a lap. You can also swipe.
 - Talk asks Hal: "what's my split", "rate 24", "five hundred metre piece", "why?".
+- He follows on: "how was my last row?", "and the one before?", "am I faster than last time?", "how do I fix that?". After an answer the microphone opens again for a few seconds. It is off while he talks, so he can't hear himself; tap Talk to interrupt. Settings > Hal > Listen for follow-ups turns this off.
+- Spoken questions use the phone's speech service, which may send the sound to Apple or Google. Typed and tapped ones don't.
 - Tap any of the four small numbers to change what it shows. The padlock blocks splashes.
 - Turn the phone sideways for the landscape layout.
 
@@ -70,6 +72,9 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 | `js/signal.js` | Stroke detector, GPS, simulator |
 | `js/hal.js` | Coaching rules, cue timing, knowledge, voice commands |
 | `js/intro.js`, `js/art.js` | Logo intro; figures, wordmark and how they change shape |
+| `js/chat.js` | Follow-up questions, memory of past rows, varied wording |
+| `js/ear.js` | The microphone gate: off while Hal talks |
+| `js/unit.js`, `unit/` | "Hey Hal" on the Proteus unit, see `unit/README.md` |
 | `js/script.js` | Splits Hal's lines into phrases, and lists every phrase to record |
 | `js/voice.js`, `voice/` | Plays the recordings, joined up |
 | `js/session.js` | One outing: pieces, laps, splits, Hal's answers |
