@@ -1,25 +1,28 @@
 import { FIG } from "./figures.js";
+import { WORDS } from "./words.js";
 const $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)], calm = matchMedia("(prefers-reduced-motion: reduce)"), firm = window.HALCYON || {};
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 // ------------------------------------------------------------------ the four devices
 const MODELS = [
-  { id: "hoopoe", name: "Hoopoe", line: "The simple one. Four numbers, three keys and three AA batteries.", price: "Price to be announced", band: "", alt: "Hoopoe: a small cream device with an orange crest, orange keys and a grey screen",
+  { id: "hoopoe", hue: "#f5b98b", deep: "#96300f", hollow: [2,3], name: "Hoopoe", line: "The simple one. Four numbers, three keys and three AA batteries.", price: "Price to be announced", alt: "Hoopoe: a small cream device with an orange crest, orange keys and a grey screen",
     facts: [["Split, stroke rate, distance and time,", "all on one screen you read by daylight."], ["Workouts and laps", "by distance, time or strokes, with rests."], ["About 25 hours of strokes", "saved on the device at 24 a minute. Send them to your phone over its own Wi-Fi."], ["Bluetooth heart rate", "from a strap or a watch that broadcasts it."]],
     limit: "It has no backlight, so it’s hard to read in the dark. It has no coaching.", row: ["Black and white, 128 × 64", "None", "Bluetooth", "3 AA batteries"] },
-  { id: "aetos", name: "Aëtos", line: "The small one with a coach in it.", price: "Planned at about £329", band: "ink", alt: "Aëtos: a compact cream device with a wide black window, showing a split, on a rail clamp with a red knob",
+  { id: "aetos", hue: "#e98069", deep: "#5c0f06", hollow: [1,2,3], name: "Aëtos", line: "The small one with a coach in it.", price: "Planned at about £329", alt: "Aëtos: a compact cream device with a wide black window, showing a split, on a rail clamp with a red knob",
     facts: [["Hal in your ear.", "Spoken cues on rate, rhythm and pace, and a review when you finish."], ["A 2.7-inch screen", "made to be read in full sun."], ["Beach sprint steering.", "Mark the buoys, then follow the arrow. It counts you into each turn."], ["Every stroke kept", "on a memory card, ready for the app’s log."]],
     limit: "Turn calls are only as good as the GPS, usually a few metres out on open water.", row: ["Black and white, 2.7 inch, 400 × 240", "Hal, by voice", "Bluetooth", "Built-in, rechargeable"] },
-  { id: "proteus", name: "Proteus", line: "The big one. It watches your stroke and tells you what to change.", price: "Planned at about £799", band: "cedar", alt: "Proteus: a large cream device with a wide screen, a camera above it and two side cameras",
+  { id: "proteus", hue: "#a3cdc3", deep: "#0d4746", hollow: [2,3,4], name: "Proteus", line: "The big one. It watches your stroke and tells you what to change.", price: "Planned at about £799", alt: "Proteus: a large cream device with a wide screen, a camera above it and two side cameras",
     facts: [["A camera that reads your body.", "Hal checks legs, body, arms and layback against the stroke he wants to see."], ["A large touchscreen", "with your boat’s acceleration drawn live, stroke by stroke."], ["Hal in full.", "Coaching, race calls and answers to your questions."], ["Works with Bowseye", "to show what’s ahead of the boat."]],
     limit: "Many races restrict cameras and electronics. Check your event’s rules.", row: ["Colour touchscreen", "Hal, by voice and by camera", "To be confirmed", "Built-in, rechargeable"] },
-  { id: "bowseye", name: "Bowseye", line: "It looks where you can’t.", price: "Price to be announced. Needs Proteus.", band: "", alt: "Bowseye: a low cream pod with a hooded camera window and a red pull strap, for the bow of a boat",
+  { id: "bowseye", hue: "#bcc6e6", deep: "#23356e", hollow: [2,3,4], name: "Bowseye", line: "It looks where you can’t.", price: "Price to be announced. Needs Proteus.", alt: "Bowseye: a low cream pod with a hooded camera window and a red pull strap, for the bow of a boat",
     facts: [["A camera behind the bow ball", "that spots boats, people and birds up to about 24 degrees either side."], ["Warnings at 12 and 6 seconds,", "shown on Proteus and called by Hal."], ["Sticks to the foredeck", "on a soft pad shaped for your boat, with a safety tether."], ["No filming to the cloud.", "The camera works out what it sees inside the pod."]],
     limit: "It’s an aid, not a lookout. It can’t recognise logs, it can miss things, and it’s for flat, sheltered water only. Keep looking round.", row: ["Uses Proteus’s", "Hazard warnings only", "No", "USB power bank inside"] },
 ];
-$("#models").innerHTML = MODELS.map(m => `<section class="band model ${m.band}" id="${m.id}"><div class="pic"><img src="media/${m.id}.webp" alt="${m.alt}" loading="lazy" width="1120" height="1000"></div><div><h2>${m.name}</h2><p class="line">${m.line}</p><ul>${m.facts.map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join("")}</ul><p class="limit">${m.limit}</p><div class="acts"><a class="btn ${m.band ? "paper" : "go"}" href="#enquire" data-want="${m.id}">Enquire</a><button class="btn" type="button" data-show="${m.id}">See it in 3D</button><span>${m.price}</span></div></div></section>`).join("");
+$("#models").innerHTML = MODELS.map(m => `<section class="band model" id="${m.id}" style="--hue:${m.hue}"><div class="pic"><img src="media/${m.id}.webp" alt="${m.alt}" loading="lazy" width="1120" height="1000"></div><div><h2>${m.name}</h2><p class="line">${m.line}</p><ul>${m.facts.map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join("")}</ul><p class="limit">${m.limit}</p><div class="acts"><a class="btn go" href="#enquire" data-want="${m.id}">Enquire</a><button class="btn" type="button" data-show="${m.id}">See it in 3D</button><span>${m.price}</span></div></div></section>`).join("");
 $("#rows").innerHTML = MODELS.map(m => `<tr><th scope="row">${m.name}</th>${[...m.row, m.price.replace(/^Planned at a/, "A").replace("Price to be", "To be").replace(". Needs Proteus.", "")].map((v, i) => `<td data-l="${["Screen", "Coaching", "Heart rate", "Power", "Price"][i]}"><span>${v}</span></td>`).join("")}</tr>`).join("");
-$("#tabs").innerHTML = MODELS.map((m, i) => `<button type="button" data-i="${i}">${m.name}</button>`).join("");
+const word = (m, front) => { const { box, letters } = WORDS[m.id], pad = 26; return `<svg viewBox="${box[0] - pad} ${box[1] - pad} ${box[2] + pad * 2} ${box[3] + pad * 2}">${letters.map((d, i) => m.hollow.includes(i) === front ? `<path d="${d}"/>` : "").join("")}</svg>`; };
+const layer = f => MODELS.map((m, i) => `<div data-i="${i}">${f(m)}</div>`).join(""), bits = (...k) => m => k.map(i => `<img class="f${i}" src="media/figures/${m.id}-${i}.webp" alt="">`).join("");
+$("#behind").innerHTML = layer(m => word(m, false)); $("#before").innerHTML = layer(m => word(m, true)); $("#far").innerHTML = layer(bits(1, 2)); $("#near").innerHTML = layer(bits(3, 4));
 $("#picks").innerHTML = MODELS.map(m => `<label for="want-${m.id}"><input type="checkbox" id="want-${m.id}" value="${m.name}"><span>${m.name}</span></label>`).join("");
 
 // ------------------------------------------------------------------ what this browser remembers, and only with permission
@@ -42,17 +45,16 @@ $("#choices").onclick = e => { back = e.currentTarget; choose(); };
 let at = Math.max(0, MODELS.findIndex(m => m.id === (consent?.prefs && store.get(PREFS)?.model))), show = null, inside = false;
 function paint() {
   const m = MODELS[at]; $("#card").innerHTML = `<h2>${m.name}</h2><p class="line">${m.line}</p><p class="price">${m.price}</p>`; $("#ask").textContent = `Enquire about ${m.name}`; $("#ask").dataset.want = m.id; if (!show) $("#still").src = `media/${m.id}.webp`;
-  $$("#tabs button").forEach((b, i) => b.setAttribute("aria-pressed", i === at)); look(false);
+  $("#top").style.setProperty("--hue", m.hue); $("#top").style.setProperty("--deep", m.deep); $$(".layer > div").forEach(d => d.classList.toggle("on", +d.dataset.i === at)); look(false);
 }
-const look = on => { inside = on; show?.open(on ? 1 : 0); $("#open").setAttribute("aria-pressed", on); $("#open").textContent = on ? "Close it up" : "Look inside"; };
-const go = i => { if (show) show.go(i); else { at = (i + 4) % 4; paint(); remember(); } };
-$("#tabs").onclick = e => { const b = e.target.closest("button"); if (b) go(+b.dataset.i); };
-$("#prev").onclick = () => go(at - 1); $("#next").onclick = () => go(at + 1); $("#open").onclick = () => look(!inside);
-$("#stage").addEventListener("keydown", e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); go(at + d); } });
+const look = on => { inside = on; show?.open(on ? 1 : 0); $("#open").setAttribute("aria-pressed", on); $("#top").classList.toggle("inside", on); $("#open").textContent = on ? "Close it up" : "Look inside"; };
+const go = (i, d) => { if (show) show.go(i, d); else { at = (i + 4) % 4; paint(); remember(); } };
+$("#prev").onclick = () => go(at - 1, -1); $("#next").onclick = () => go(at + 1, 1); $("#open").onclick = () => look(!inside);
+$("#stage").addEventListener("keydown", e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); go(at + d, d); } });
 document.addEventListener("click", e => { const w = e.target.closest("[data-want]"), s = e.target.closest("[data-show]"); if (w) $("#want-" + w.dataset.want).checked = true; if (s) { go(MODELS.findIndex(m => m.id === s.dataset.show)); $("#top").scrollIntoView(); } });
 paint();
 import("./stage.js").then(({ stage }) => stage($("#stage"), MODELS.map(m => m.id), { start: at, onchange: i => { at = i; paint(); remember(); } })).then(s => { show = s; if (s.at !== at) s.go(at); document.body.classList.add("ready"); window.halcyonStage = s; })
-  .catch(err => { console.warn("No 3D here, so the site shows pictures instead.", err); $("#open").hidden = true; $("#hint").hidden = true; });
+  .catch(err => { console.warn("No 3D here, so the site shows pictures instead.", err); $("#open").hidden = true; });
 
 // ------------------------------------------------------------------ the logo: its letters run together, drop by drop, and rise as the kingfisher
 {

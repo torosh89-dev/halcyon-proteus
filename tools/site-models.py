@@ -4,7 +4,7 @@ import json,gzip,base64,glob,re,sys,struct,array
 S,R=sys.argv[1],sys.argv[2]
 # id: prefix, units per mm, axes
 M={'hoopoe':('4c8c',51.6,'z'),'aetos':('323e',46.5,'z'),'proteus':('a049',31.4,'z'),'bowseye':('1ae3',29.4,'z')}
-LIFT={('aetos',18):.3,('aetos',22):.55,('aetos',38):.3,('aetos',39):.4,('aetos',40):.4,('proteus',11):.3,('proteus',21):.5,('proteus',22):.5,('proteus',23):.5,('proteus',26):.6}
+LIFT={('aetos',18):.3,('aetos',22):.55,('aetos',38):.3,('aetos',39):.4,('aetos',40):.4,('proteus',11):.3,('proteus',21):.5,('proteus',22):.5,('proteus',23):.5,('proteus',26):.6,('proteus',53):.9}
 def kind(c,idx,name):
   r,g,b=c>>16,c>>8&255,c&255
   if c in(0xc3c5c7,0xc7ccd1,0xb9bbbd,0xc9ccd0,0xd9dde0,0xb8babd,0x9a968f): return 'metal'
@@ -42,7 +42,7 @@ for n,(pre,u,up) in M.items():
   out=[];alo={}
   for c,V,I,idx in parts:
     q=[sum((v[j]-mid[j])*ax[j] for j in range(3)) for v in V]; alo.setdefault(idx,(min(q)+max(q))/2)
-  same={'hoopoe':(9,(8,23,28)),'aetos':(10,(18,22,38,39,40)),'proteus':(4,(11,21,22,23,26)),'bowseye':(1,(2,3))}[n]
+  same={'hoopoe':(9,(8,23,28)),'aetos':(10,(18,22,38,39,40)),'proteus':(4,(11,21,22,23,26,53)),'bowseye':(1,(2,3))}[n]
   for k in same[1]: alo[k]=alo[same[0]]
   for c,V,I,idx in parts:
     V=[[v[j]-mid[j] for j in range(3)] for v in V]

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Halcyon rowing devices</title>
-<meta name="claude:search" content="The Halcyon shop window: a website for four rowing devices, Hoopoe, Aëtos, Proteus and Bowseye. Turn a varnished cedar turntable to bring each 3D model to the front, spin it, or open it up to see the parts inside. Compare them, hear Hal the coach, watch the app's intro and put together an enquiry. Cream paper, black ink and glossy cedar.">
+<meta name="claude:search" content="The Halcyon shop window: a website for four rowing devices, Hoopoe, Aëtos, Proteus and Bowseye. A full-screen 3D slider shows one device at a time over a bright colour, with its name in giant letters that run behind and in front of it and varnished animal figures floating round it. Spin a device, open it up to see the parts inside, compare the four, hear Hal the coach, watch the app’s intro and put together an enquiry.">
 <meta name="description" content="Four rowing devices from Halcyon: Hoopoe, Aëtos, Proteus and Bowseye. Turn them round, look inside and compare them.">
 <meta name="theme-color" content="#ebe1d6">
 <link rel="preload" href="media/fredoka.woff2" as="font" type="font/woff2" crossorigin>
@@ -20,16 +20,16 @@
 
 <main id="home">
 <section class="hero" id="top" aria-label="The four devices">
-  <canvas id="stage" tabindex="0" role="img" aria-label="A varnished cedar turntable holding four rowing devices in 3D. Use the left and right arrow keys to turn it."></canvas>
+  <div id="behind" class="layer word" aria-hidden="true"></div>
+  <div id="far" class="layer" aria-hidden="true"></div>
   <img id="still" alt="" src="media/hoopoe.webp">
-  <div class="pitch">
-    <h1>Rowing devices by Halcyon</h1>
-    <div id="card" aria-live="polite"></div>
-    <div class="acts"><a class="btn go" id="ask" href="#enquire">Enquire about Hoopoe</a></div>
-  </div>
-  <div class="turn"><button id="prev" type="button" aria-label="Previous model"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div id="tabs" role="group" aria-label="Choose a model"></div><button id="next" type="button" aria-label="Next model"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
-  <button class="btn paper" id="open" aria-pressed="false" type="button">Look inside</button>
-  <p class="hint" id="hint">Drag the device to spin it. Drag the table to change model.</p>
+  <canvas id="stage" tabindex="0" role="img" aria-label="The chosen device in 3D. Use the left and right arrow keys to change model."></canvas>
+  <div id="before" class="layer word" aria-hidden="true"></div>
+  <div id="near" class="layer" aria-hidden="true"></div>
+  <button id="prev" class="arrow" type="button" aria-label="Previous model"><svg viewBox="0 0 24 40"><path d="M19 4L5 20l14 16"/></svg></button>
+  <button id="next" class="arrow" type="button" aria-label="Next model"><svg viewBox="0 0 24 40"><path d="M5 4l14 16L5 36"/></svg></button>
+  <div class="pitch"><h1>Rowing devices by Halcyon</h1><div id="card" aria-live="polite"></div></div>
+  <div class="acts"><button class="btn paper" id="open" aria-pressed="false" type="button">Look inside</button><a class="btn go" id="ask" href="#enquire">Enquire about Hoopoe</a></div>
 </section>
 
 <div id="models"></div>
@@ -62,7 +62,7 @@
   </div>
 </section>
 
-<section class="band cedar" id="enquire">
+<section class="band lacquer" id="enquire">
   <div class="two">
     <div><h2>Tell us what you’d like</h2>
       <p>None of the four is on sale yet. They’re designs with working software, and they haven’t been tested on the water. We’d like to hear from rowers and clubs who want one.</p>
