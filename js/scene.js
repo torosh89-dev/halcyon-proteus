@@ -17,7 +17,7 @@ function shell(angle, dip) {
     const a = angle * rad, g = [s * .8, -4.2], c = Math.cos(a), n = Math.sin(a), at = (d, w, z) => [g[0] + s * d * c - s * w * n * s, g[1] + d * n + w * c, z];
     f.push([[s * .25, -3.7, .3], [s * .25, -4.8, .3], [s * .8, -4.2, .42]], [at(-.75, .035, .62), at(-.75, -.035, .62), at(1.6, -.035, dip + .2), at(1.6, .035, dip + .2)], [at(1.55, .14, dip + .2), at(1.55, -.14, dip + .2), at(2.05, -.14, dip), at(2.05, .14, dip)]);
   }
-  const lean = angle / 58 * .3; return f.concat(box(-.2, -4.35 + lean, .35, .2, -4.05 + lean * 1.4, 1), box(-.11, -4.32 + lean * 1.6, 1.02, .11, -4.08 + lean * 1.6, 1.3));
+  const lean = angle / 58 * -.3; return f.concat(box(-.2, -4.35 + lean, .35, .2, -4.05 + lean * 1.4, 1), box(-.11, -4.32 + lean * 1.6, 1.02, .11, -4.08 + lean * 1.6, 1.3));
 }
 const SHAPES = { boat: () => shell(0, .15).map(f => f.map(([x, y, z]) => [x, y + 4, z])), log: () => drum(.22, 1.5, .06), buoy: () => cone(.45, 1.1), person: () => [...box(-.14, -.14, 0, .14, .14, .32), ...box(-.35, -.1, -.05, .35, .1, .08)], bird: () => cone(.2, .4), object: () => box(-.5, -.5, 0, .5, .5, .6) };
 
