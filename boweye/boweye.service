@@ -1,0 +1,14 @@
+[Unit]
+Description=Halcyon Proteus bow eye
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/boweye
+ExecStart=/usr/bin/python3 /home/pi/boweye/boweye.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
