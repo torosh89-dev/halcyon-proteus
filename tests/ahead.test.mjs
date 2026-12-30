@@ -74,3 +74,8 @@ test("with no GPS it assumes a rowing speed, says so once, and still warns in ti
   }
   const L = new Lookout(); for (let i = 0; i < 200; i++) { L.hear(i / 10, { v: 1, ok: true, c: [] }); assert.equal(L.tick(i / 10, 0), null); } assert.equal(L.speed, 0);
 });
+test("rough water and a dead motion sensor are spoken, calm water isn't", () => {
+  const run = f => { const L = new Lookout(), a = []; for (let i = 0; i < 600; i++) { L.hear(i / 10, { v: 1, ok: true, c: [], ...f(i) }); const w = L.tick(i / 10, 4); if (w) a.push(w.text); } return a; };
+  assert.deepEqual(run(() => ({ level: true, sea: 3 })), []); assert.deepEqual(run(() => ({ level: null, sea: null })), []);
+  assert.deepEqual(run(() => ({ level: true, sea: 5 })), ["It's too rough for the bow eye. Look round."]); assert.deepEqual(run(i => ({ level: i < 99, sea: null })), ["The bow eye's motion sensor has stopped. Look round."]);
+});

@@ -15,7 +15,8 @@ import threading
 import time
 from pathlib import Path
 
-from geometry import Steady, angles, contacts, half_view, window
+from geometry import PITCH_SD, Steady, angles, contacts, half_view, window
+from level import Motion
 from tf03 import parse
 
 HERE = Path(__file__).parent
@@ -28,6 +29,8 @@ CONFIG = {
     "score": 0.45,             # ignore anything the detector is less sure of than this
     "model": "/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk",
     "labels": None,            # a text file, one label a line, for a model of your own
+    "motion": True,            # false if you left out the motion sensor. Then use it on flat water only
+    "ahead": 3.5,              # metres from the middle of the boat to the lens: how much the bow lifts in waves
     "lidar": None,   # "/dev/serial0" if you fit one
 }
 # The stock model knows everyday things. It has NO label for logs: that needs a model trained on pictures of them.
@@ -90,17 +93,19 @@ class Eye:
         self.cam.start(show_preview=False)
         self.imx.set_inference_roi_abs(self.win)
 
-    def look(self):
-        """One frame: (boxes, why it can't see or None). boxes is None if the network gave no answer for it."""
+    def look(self, motion=None):
+        """One frame: (boxes, why it can't see or None, how it was tilted). boxes is None if the network gave no answer for it."""
         req = self.cam.capture_request()
         try:
             meta, small = req.get_metadata(), req.make_array("main")[::8, ::8, :3].mean(axis=2)
         finally:
             req.release()
         why = "dark" if small.mean() < 12 else "glare" if small.mean() > 243 else "covered" if small.std() < 4 else None
+        at = motion.level.at(meta["SensorTimestamp"] / 1e9) if motion and motion.ok else None
+        tilt = lean(self.cfg, at, motion.level.sea if at else 0)
         got = self.imx.get_outputs(meta, add_batch=True)
         if got is None:
-            return None, why
+            return None, why, tilt
         boxes, scores, classes = got[0][0], got[1][0], got[2][0]
         out = []
         for box, p, c in zip(boxes, scores, classes):
@@ -113,10 +118,17 @@ class Eye:
             if self.pixels:
                 a = [v / self.size[0] for v in a]
             x0, y0, x1, y1 = a if self.xy else (a[1], a[0], a[3], a[2])
-            foot = angles((x0 + x1) / 2, y1, self.win, self.cfg["pitch"])[1]
+            foot = angles((x0 + x1) / 2, y1, self.win, tilt["pitch"], roll=tilt["roll"])[1]
             if foot > -1.5:                                    # its foot is well above the horizon: on the bank or in the sky
                 out.append((x0, y0, x1, y1, kind, p))
-        return out, why
+        return out, why, tilt
+
+
+def lean(cfg, at, sea):
+    """What contacts() needs to know about the boat's tilt. at: the sensor's (pitch, roll), or None."""
+    if at is None:
+        return {"pitch": cfg["pitch"], "roll": 0.0}
+    return {"pitch": cfg["pitch"] + at[0], "roll": at[1], "nod": max(PITCH_SD, 0.25 * sea), "bob": cfg["ahead"] * 0.6 * math.radians(sea)}
 
 
 def fake(t):
@@ -148,17 +160,22 @@ async def serve(cfg, pretend):
     if cfg["lidar"] and not pretend:
         lidar = Lidar(cfg["lidar"])
         lidar.start()
+    motion = None
+    if cfg["motion"] and not pretend:
+        motion = Motion()
+        motion.start()
     async with websockets.serve(hub.join, "0.0.0.0", cfg["port"], ping_interval=5, ping_timeout=5):
         print("bow eye ready on port", cfg["port"], flush=True)
         blind = seen = time.monotonic()
         while True:
             now = time.monotonic()
-            msg = {"v": 1, "src": "bow", "t": round(now - t0, 2), "fov": round(half_view(win), 1), "ok": True, "why": None, "c": [], "lidar": (lidar.ok or now - t0 < 5) if lidar else None}
+            msg = {"v": 1, "src": "bow", "t": round(now - t0, 2), "fov": round(half_view(win), 1), "ok": True, "why": None, "c": [], "lidar": (lidar.ok or now - t0 < 5) if lidar else None,
+                   "level": (motion.ok or now - t0 < 5) if motion else None, "sea": round(motion.level.sea, 1) if motion and motion.level.ready else None}
             if pretend:
                 msg["c"] = fake(now - t0)
                 await asyncio.sleep(0.1)
             else:
-                boxes, why = await asyncio.wait_for(asyncio.to_thread(eye.look), 5)      # a stuck camera stops us; systemd starts us again
+                boxes, why, tilt = await asyncio.wait_for(asyncio.to_thread(eye.look, motion), 5)      # a stuck camera stops us; systemd starts us again
                 if boxes is None:
                     if now - seen > 2:
                         msg.update(ok=False, why="no answer from the camera")
@@ -169,19 +186,25 @@ async def serve(cfg, pretend):
                 if now - blind > 1:
                     msg.update(ok=False, why=why)
                 else:
-                    msg["c"] = contacts(boxes, lidar.now if lidar else None, win, cfg["height"], cfg["pitch"], cfg["yaw"])
+                    msg["c"] = contacts(boxes, lidar.now if lidar else None, win, cfg["height"], yaw=cfg["yaw"], **tilt)
             await hub.send(msg)
 
 
 def level(cfg):
     """Finds the strongest straight edge across the picture and takes it as the horizon."""
     import numpy as np
-    eye, found = Eye(cfg), []
+    eye, found, motion = Eye(cfg), [], Motion() if cfg["motion"] else None
+    if motion:
+        motion.start()
+        print("Hold the boat still for 70 seconds while the motion sensor settles", flush=True)
+        time.sleep(70)
+        if not motion.ok:
+            raise SystemExit("The motion sensor isn't answering. Check its wires, or set \"motion\" to false.")
     for _ in range(60):
         g = eye.cam.capture_array("main")[:, :, :3].mean(axis=2)
         step = np.abs(np.diff(np.median(g, axis=1)))[40:-40]
         v = (int(step.argmax()) + 40.5) / g.shape[0]
-        found.append(math.degrees(math.atan((v - 0.5) * 2 * math.tan(math.radians(52.3 / 2)))))
+        found.append(math.degrees(math.atan((v - 0.5) * 2 * math.tan(math.radians(52.3 / 2)))) - (motion.level.pitch if motion else 0))
     a = float(np.median(found))
     print(f'Horizon steady to {np.std(found):.1f} degrees. Put this in boweye.json:  "pitch": {a:.1f}')
 

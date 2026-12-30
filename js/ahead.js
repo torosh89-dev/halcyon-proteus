@@ -4,6 +4,7 @@
 // A sighting message, one per camera frame:
 //   {v: 1, src: "bow", fov: 22, ok: true, why: null, c: [{b, r, s, k, p, l}]}
 //   lidar (optional): true working, false stopped, null not fitted
+//   level (optional): the same for the motion sensor. sea: the bow's usual swing in degrees, or null
 //   b bearing in degrees (+ is bow side), r range in m, s how unsure r is in m, k kind, p confidence 0-1, l 1 if the lidar measured it.
 const rad = Math.PI / 180, clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
@@ -46,6 +47,7 @@ export function closest(tr) {
   const t = -(x * u + y * v) / s2; return t <= 0 ? { t: Infinity, d: Math.hypot(x, y) } : { t, d: Math.hypot(x + u * t, y + v * t) };
 }
 
+const ROUGH = 4.5;   // degrees of pitch (rms). Beyond this it hasn't even been simulated
 const ROWING = 4;   // m/s, assumed while there is no GPS. Assuming 0 would hide that things are getting closer
 export class Lookout {
   constructor() { this.tracks = []; this.n = 0; this.speed = ROWING; this.fixT = null; this.noGps = false; this.msg = null; this.msgT = -1e9; this.now = 0; this.told = new Map(); this.wasLive = false; this.lostT = -1e9; }
@@ -77,6 +79,8 @@ export class Lookout {
     this.move(t, speed); const st = this.state;
     if (st === "off") { if (t - this.t0 > 10 && !this.toldOff) { this.toldOff = true; return { text: "I can't find the bow eye. Look round.", level: 1 }; } return null; }
     if (st === "live" && this.msg.lidar === false && !this.lidarOut) { this.lidarOut = true; return { text: "The lidar has stopped. Look round.", level: 1 }; } if (this.msg.lidar) this.lidarOut = false;
+    if (st === "live" && this.msg.level === false && !this.levelOut) { this.levelOut = true; return { text: "The bow eye's motion sensor has stopped. Look round.", level: 1 }; } if (this.msg.level) this.levelOut = false;
+    this.rough = st === "live" && this.msg.sea > (this.rough ? ROUGH - 1 : ROUGH); if (this.rough && t - (this.roughT ?? -1e9) > 300) { this.roughT = t; return { text: "It's too rough for the bow eye. Look round.", level: 1 }; }
     if (st === "live") { this.wasLive = true; this.quietT = null; } else if (this.wasLive) { this.quietT ??= t; if (t - this.quietT > 1 && t - this.lostT > 60) { this.lostT = t; this.wasLive = false; return { text: st === "blind" ? "The bow eye can't see. Look round." : "I've lost the bow eye. Look round.", level: 2 }; } }
     for (const tr of this.shown) {
       const c = closest(tr), k = KINDS[tr.k], hit = c.d < REACH + k.half + Math.min(tr.sd, 2) * 0.5; tr.eta = c.t; tr.miss = c.d;

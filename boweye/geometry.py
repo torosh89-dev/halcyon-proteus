@@ -24,40 +24,44 @@ def half_view(win):
     return math.degrees(math.atan(win[2] / 2 / FOCAL))
 
 
-def angles(x, y, win, pitch=0.0, yaw=0.0):
+def angles(x, y, win, pitch=0.0, yaw=0.0, roll=0.0):
     """Bearing, and angle below the horizon, of a point given as 0-1 across and down the window."""
     u = win[0] + x * win[2] - SENSOR[0] / 2
     v = win[1] + y * win[3] - SENSOR[1] / 2
+    if roll:                                                  # starboard down: turn the picture back upright
+        c, s = math.cos(math.radians(roll)), math.sin(math.radians(roll))
+        u, v = u * c - v * s, u * s + v * c
     return math.degrees(math.atan(u / FOCAL)) + yaw, math.degrees(math.atan(v / math.hypot(FOCAL, u))) - pitch
 
 
-def camera_range(box, kind, win, height, pitch=0.0):
+def camera_range(box, kind, win, height, pitch=0.0, roll=0.0, nod=PITCH_SD, bob=0.0):
     """Range and its uncertainty from one box (x0, y0, x1, y1).
 
     Two weak clues are weighed together: how far its waterline is below the horizon, and how tall it looks.
     The bow nods, so the waterline is only any use close in.
+    nod: how far out the pitch may be, in degrees. bob: how far the lens rises and falls in waves, in metres.
     """
     cx = (box[0] + box[2]) / 2
-    _, top = angles(cx, box[1], win, pitch)
-    _, foot = angles(cx, box[3], win, pitch)
+    _, top = angles(cx, box[1], win, pitch, roll=roll)
+    _, foot = angles(cx, box[3], win, pitch, roll=roll)
     px = 1.5 / 320 * 2 * half_view(win)                       # the detector places an edge to about 1.5 of its 320 pixels
     size, spread = HEIGHT.get(kind, HEIGHT["object"])
     tall = max(foot - top, px)
     clues = [(size / math.tan(math.radians(tall)), math.hypot(spread, px / tall))]
-    if foot > PITCH_SD:
-        clues.append((height / math.tan(math.radians(foot)), math.hypot(PITCH_SD, px) / foot))
+    if foot > nod:
+        clues.append((height / math.tan(math.radians(foot)), math.hypot(math.hypot(nod, px) / foot, bob / height)))
     w = [1 / f ** 2 for _, f in clues]
     r = math.exp(sum(k * math.log(c[0]) for k, c in zip(w, clues)) / sum(w))
     r = min(max(r, 1.0), 150.0)
     return r, max(0.3, r * min(1 / math.sqrt(sum(w)), 1.0))
 
 
-def contacts(boxes, lidar, win, height, pitch=0.0, yaw=0.0):
+def contacts(boxes, lidar, win, height, pitch=0.0, yaw=0.0, roll=0.0, nod=PITCH_SD, bob=0.0):
     """Sightings to send. boxes: [(x0, y0, x1, y1, kind, score)], 0-1 in the window. lidar: metres straight ahead, or None."""
     out, used = [], False
     for x0, y0, x1, y1, kind, score in boxes:
-        left, right = angles(x0, y1, win, yaw=yaw)[0], angles(x1, y1, win, yaw=yaw)[0]
-        r, sd = camera_range((x0, y0, x1, y1), kind, win, height, pitch)
+        left, right = angles(x0, y1, win, yaw=yaw, roll=roll)[0], angles(x1, y1, win, yaw=yaw, roll=roll)[0]
+        r, sd = camera_range((x0, y0, x1, y1), kind, win, height, pitch, roll, nod, bob)
         beam = 0
         if lidar and left - BEAM <= 0 <= right + BEAM and abs(lidar - r) < max(3 * sd, 3) and not used:
             r, sd, beam, used = lidar, 0.4, 1, True
