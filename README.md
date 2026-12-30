@@ -49,6 +49,8 @@ Rowers can't see where they're going. The bow eye is a small camera pod behind t
 
 **It is an aid, not a lookout. Keep looking round.** It has never been on the water. It can miss low logs, swimmers, and anything in glare, fog or the dark. No warning doesn't mean clear water.
 
+**Flat, sheltered water only.** In waves the bow pitches, which throws the ranges off and sets off false "Hold it up!" warnings. It isn't for coastal rowing. With no GPS it assumes 4 m/s, and says so.
+
 It works on the Proteus unit, which opens the app from `http://localhost`. The iPhone app can't connect, because Safari won't let an https page talk to a device on the boat's own Wi-Fi.
 
 Building it, the parts list and costs: [`boweye/README.md`](boweye/README.md).

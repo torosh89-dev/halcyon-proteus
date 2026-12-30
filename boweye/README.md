@@ -18,6 +18,7 @@ Rowers sit facing the stern, so Proteus's own cameras see the rower and the bank
 - **How far it sees is unmeasured.** In simulation, something first seen 40 m off gives about 9 s of warning at 4 m/s, 20 m about 4.5 s, and 12 m about 2.5 s. An oncoming boat first seen at 35 m gives about 4 s.
 - It sees about 24 degrees each side of straight ahead. Proteus's side cameras could fill in the rest by sending the same messages, but the board that switches between them doesn't exist yet, so there is no program for them.
 - **Silence never means clear.**
+- **Flat, sheltered water only. Not for coastal rowing.** It has no pitch sensor. In a simulated 4 degree pitch, a boat passing safely 12 m to one side set off "Hold it up!" in 23 of 40 runs, against none in flat water.
 - **It can't see waves.** The lens is about 0.3 m up, and the ready-made network has no label for them.
 
 ## Parts and cost

@@ -46,8 +46,9 @@ export function closest(tr) {
   const t = -(x * u + y * v) / s2; return t <= 0 ? { t: Infinity, d: Math.hypot(x, y) } : { t, d: Math.hypot(x + u * t, y + v * t) };
 }
 
+const ROWING = 4;   // m/s, assumed while there is no GPS. Assuming 0 would hide that things are getting closer
 export class Lookout {
-  constructor() { this.tracks = []; this.n = 0; this.speed = 0; this.msg = null; this.msgT = -1e9; this.now = 0; this.told = new Map(); this.wasLive = false; this.lostT = -1e9; }
+  constructor() { this.tracks = []; this.n = 0; this.speed = ROWING; this.fixT = null; this.noGps = false; this.msg = null; this.msgT = -1e9; this.now = 0; this.told = new Map(); this.wasLive = false; this.lostT = -1e9; }
   /** off: never heard from. lost: it stopped. blind: it's running but can't see. live: working. */
   get state() { return !this.msg ? "off" : this.now - this.msgT > 2 ? "lost" : this.msg.ok ? "live" : "blind"; }
   get shown() { return this.tracks.filter(t => t.sure); }
@@ -72,7 +73,8 @@ export class Lookout {
   }
   /** Call ~10 times a second. Returns a line to say, or null. */
   tick(t, speed) {
-    this.move(t, speed); const st = this.state; this.t0 ??= t;
+    this.t0 ??= t; if (Number.isFinite(speed)) { this.fixT = t; this.noGps = false; } else if (t - (this.fixT ?? this.t0) > 5) { if (!this.noGps) { this.noGps = true; this.toldGps = false; } speed = Math.max(this.speed, ROWING); }
+    this.move(t, speed); const st = this.state;
     if (st === "off") { if (t - this.t0 > 10 && !this.toldOff) { this.toldOff = true; return { text: "I can't find the bow eye. Look round.", level: 1 }; } return null; }
     if (st === "live" && this.msg.lidar === false && !this.lidarOut) { this.lidarOut = true; return { text: "The lidar has stopped. Look round.", level: 1 }; } if (this.msg.lidar) this.lidarOut = false;
     if (st === "live") { this.wasLive = true; this.quietT = null; } else if (this.wasLive) { this.quietT ??= t; if (t - this.quietT > 1 && t - this.lostT > 60) { this.lostT = t; this.wasLive = false; return { text: st === "blind" ? "The bow eye can't see. Look round." : "I've lost the bow eye. Look round.", level: 2 }; } }
@@ -80,7 +82,7 @@ export class Lookout {
       const c = closest(tr), k = KINDS[tr.k], hit = c.d < REACH + k.half + Math.min(tr.sd, 2) * 0.5; tr.eta = c.t; tr.miss = c.d;
       const lv = !hit || c.t > WARN ? 0 : c.t > DANGER ? 1 : 2; if (lv >= tr.level) { tr.level = lv; tr.levelT = t; } else if (t - tr.levelT > 1.2) { tr.level = lv; tr.levelT = t; }
     }
-    const w = this.worst; if (!w) return null; const was = this.told.get(w.id);
+    const w = this.worst; if (!w) { if (st === "live" && this.noGps && !this.toldGps) { this.toldGps = true; return { text: "No GPS, so warnings may be early or late. Look round.", level: 1 }; } return null; } const was = this.told.get(w.id);
     if (was && w.level <= was.level && !(w.level === 2 && t - was.t > 4)) return null;
     this.told.set(w.id, { level: w.level, t }); if (this.told.size > 60) this.told.delete(this.told.keys().next().value); return { text: words(w), level: w.level, id: w.id };
   }

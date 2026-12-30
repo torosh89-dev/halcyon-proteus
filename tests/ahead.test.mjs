@@ -66,3 +66,11 @@ test("a pod that never answers, or a dead lidar, is spoken once", () => {
 test("hazards are marked so the app can beep", () => {
   const sim = new Simulator(), s = new Session(0, { eye: true }), r = new River(), kinds = new Set(); for (let i = 0; i < 900; i++) { sim.run(0.1, () => ({ rate: 22, ratio: 2, speed: 4 }), (...a) => s.imu(...a), f => s.fix(f)); const m = r.run(0.1, sim.v); if (m) s.ahead(sim.t, m); s.tick(sim.t); } s.talk.forEach(l => kinds.add(l.kind)); assert.ok(kinds.has("warn") && kinds.has("alarm"));
 });
+test("with no GPS it assumes a rowing speed, says so once, and still warns in time", () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const L = new Lookout(), r = new River(seed), said = []; let first = null, y = 90, t = 0;
+    while (y > 0) { t += 0.1; y -= 0.4; L.hear(t, { v: 1, fov: 22, ok: true, c: y < 35 ? [{ b: r.gauss(0.4), r: Math.max(1, y + r.gauss(0.08 * y)), s: 0.15 * y + 0.5, k: "boat", p: 0.7 }] : [] }); const w = L.tick(t, NaN); if (w) { said.push(w.text); if (/Boat/.test(w.text)) first ??= y / 4; } }
+    assert.equal(said.filter(x => /GPS/.test(x)).length, 1); assert.ok(first > 6, `seed ${seed}: ${first}`);
+  }
+  const L = new Lookout(); for (let i = 0; i < 200; i++) { L.hear(i / 10, { v: 1, ok: true, c: [] }); assert.equal(L.tick(i / 10, 0), null); } assert.equal(L.speed, 0);
+});

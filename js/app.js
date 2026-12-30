@@ -258,7 +258,7 @@ function eyeSheet() {
   const draw = () => {
     openSheet("Bow eye", `<div class="group"><button class="item" role="switch" aria-checked="${!!cfg.eye}" data-k="eye"><span><b>Watch ahead</b><small>Adds the Around page, and Hal warns you</small></span><span class="sw"></span></button></div>
       ${cfg.eye ? `<label class="mute" for="eye-h" style="display:block;margin-top:16px">Its address on the boat's Wi-Fi</label><form class="ask" style="margin:8px 0 0"><input id="eye-h" value="${esc(cfg.eyeHost)}" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button>Save</button></form><p id="eye-s" style="font-weight:600;min-height:25px;margin-top:12px" aria-live="polite"></p>` : ""}
-      <p class="mute" style="margin-top:12px"><b>Keep looking round every few strokes.</b> It misses things: low logs, swimmers, glare, fog, dark, and anything to the side. No warning doesn't mean the water is clear.</p>`, "Done");
+      <p class="mute" style="margin-top:12px"><b>Keep looking round every few strokes.</b> It misses things: low logs, swimmers, glare, fog, dark, and anything to the side. No warning doesn't mean the water is clear.</p><p class="mute" style="margin-top:12px"><b>Flat, sheltered water only.</b> In waves the bow pitches, and that causes false alarms. It isn't for coastal rowing.</p>`, "Done");
     link?.close(); link = cfg.eye && canLink() ? new EyeLink(cfg.eyeHost, () => { got = Date.now(); }) : null; const f = $(".ask", sheet); if (f) f.onsubmit = e => { e.preventDefault(); keep({ eyeHost: $("#eye-h").value.trim() || "boweye.local" }); got = 0; draw(); };
   };
   draw(); sheet.onclick = e => { if (e.target.closest("[data-k=eye]")) { keep({ eye: !cfg.eye }); draw(); } };
@@ -411,7 +411,7 @@ function paintCamera(s) {
 function paintHazard(s) {
   if (!s.look) return; const t = s.look.worst, el = $("#l-haz", box), side = t && sideOf(t), h = !t ? "" : `<b>${KINDS[t.k].name} ${Math.round(t.range)} m</b><span>${t.level === 2 ? "Hold it up! Look round" : `Look round${side ? `, ${side} side, your ${(side === "stroke") !== !!cfg.cox ? "right" : "left"}` : ""}`}</span>`;
   if (live.hazH !== h) { live.hazH = h; el.hidden = !t; el.className = `hazard ${t?.level === 2 ? "now" : ""}`; el.innerHTML = h; }
-  put("#l-eye", { off: canLink() || live.sim ? "Looking for the bow eye. Look round yourself." : "This page can't reach the bow eye. Look round yourself.", lost: "Bow eye lost. Look round yourself.", blind: "The bow eye can't see. Look round yourself.", live: s.look.msg?.lidar === false ? "The lidar has stopped, so logs may not show. Look round." : s.look.shown.length ? "Tap to change the view. Keep looking round." : "Nothing seen ahead. Keep looking round." }[s.look.state]);
+  put("#l-eye", { off: canLink() || live.sim ? "Looking for the bow eye. Look round yourself." : "This page can't reach the bow eye. Look round yourself.", lost: "Bow eye lost. Look round yourself.", blind: "The bow eye can't see. Look round yourself.", live: s.look.msg?.lidar === false ? "The lidar has stopped, so logs may not show. Look round." : s.look.noGps ? "No GPS, so warnings may be early or late. Look round." : s.look.shown.length ? "Tap to change the view. Keep looking round." : "Nothing seen ahead. Keep looking round." }[s.look.state]);
 }
 /** Drawn about 25 times a second, and only while its page is showing. */
 function paintAround(t) {
