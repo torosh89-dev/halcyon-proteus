@@ -40,7 +40,7 @@ The body finder in `pose/` is Google's MediaPipe Pose Landmarker (lite), Apache 
 
 ## Bow eye (optional extra)
 
-Rowers can't see where they're going. The bow eye is a small camera and lidar pod behind the bow ball that tells the Proteus unit what's ahead. Turn it on under **Bow eye** on the Row screen; **Simulated row** shows it with no hardware.
+Rowers can't see where they're going. The bow eye is a small camera pod behind the bow ball that tells the Proteus unit what's ahead. Turn it on under **Bow eye** on the Row screen; **Simulated row** shows it with no hardware.
 
 - The **Around** page draws your boat from behind, with what's ahead of it. Tap to look from above. Left and right are swapped, as in a mirror, so things appear on the side where you'd turn to look. Settings > Phone faces > Cox swaps them back.
 - On every page, a red outline means something is under 12 seconds away and in your path. Solid red with "Hold it up!" means under 6.

@@ -28,7 +28,7 @@ CONFIG = {
     "score": 0.45,             # ignore anything the detector is less sure of than this
     "model": "/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk",
     "labels": None,            # a text file, one label a line, for a model of your own
-    "lidar": "/dev/serial0",   # null if you left it out
+    "lidar": None,   # "/dev/serial0" if you fit one
 }
 # The stock model knows everyday things. It has NO label for logs: that needs a model trained on pictures of them.
 KIND = {"boat": "boat", "person": "person", "bird": "bird", "log": "log", "debris": "log", "buoy": "buoy", "surfboard": "object"}
