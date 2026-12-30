@@ -112,7 +112,7 @@ export class Session {
   /** Warnings come even while paused, and cut across everything else Hal is saying. */
   watch(t) {
     if (!this.look) return; const w = this.look.tick(t, this.speed); if (!w) return;
-    this.later = []; this.say(w.text, "call");
+    this.later = []; this.say(w.text, w.level === 2 ? "alarm" : "warn");
   }
   /** What the camera saw in one frame: a reading from body.js, or null if the rower wasn't clear. */
   pose(t, reading) { this.frames.push(reading ? { t, ...reading } : { t, none: true }); if (this.frames.length > 200) this.frames.splice(0, 60); }
@@ -170,7 +170,7 @@ export class Session {
   say(text, kind, delay = 0) { if (!text) return; if (delay > 0) this.later.push({ at: this.now + delay, text, kind }); else this.emit(text, kind); }
   emit(text, kind) {
     const line = { el: this.elapsed, t: this.now, kind, text }; this.talk.push(line);
-    if (kind !== "you") { this.speakingUntil = this.now + 0.5 + text.split(/\s+/).length * 0.36; if (kind === "call" || kind === "answer") this.cues.note(this.now, this.strokes.length); }
+    if (kind !== "you") { this.speakingUntil = this.now + 0.5 + text.split(/\s+/).length * 0.36; if (["call", "answer", "warn", "alarm"].includes(kind)) this.cues.note(this.now, this.strokes.length); }
     this.onTalk(line);
   }
   startWorkout(w) { if (w.rate) this.rate = w.rate; if (w.split) this.split = w.split; this.deep = []; const text = this.pieces.request(w); this.say(text, "answer"); }

@@ -279,14 +279,14 @@ async function start(sim) {
   if (live) return;
   if (!sim && PREVIEW) return toast("This preview can't use GPS. Tap Simulated row to see it working.");
   const beach = cfg.mode === "beach"; if (beach && !sim && !cfg.course.buoys.length) { courseScreen(); return toast("Mark at least one buoy first."); }
-  if (cfg.voice) V.unlock();
+  if (cfg.voice || cfg.eye || sim) V.unlock();
   let filming = null; if (cfg.camera && !sim) filming = cam.on(cfg.lens).then(() => true, e => { toast(`${e.message} Rowing without it.`); return false; });
   let motion = true;
   if (!sim) { motion = await askMotion(); watchGPS(); }
   keepAwake();
   if (filming) filming = await filming;
   const src = sim ? new Simulator({ seed: Date.now() % 9999 }) : null, t0 = sim ? 0 : clock();
-  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, eye: sim || cfg.eye, ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind !== "you" && (!live?.sim || live.x === 1)) speak(line.text, line.kind === "call" || line.kind === "answer"); });
+  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, eye: sim || cfg.eye, ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind === "you" || (live?.sim && live.x !== 1)) return; const hazard = line.kind === "warn" || line.kind === "alarm"; if (hazard) V.beep(line.kind === "alarm"); speak(line.text, line.kind === "call" || line.kind === "answer"); });     // hazards beep even with Hal muted
   if (sim && beach) { src.head = 60 * Math.PI / 180; src.steer = x => steer(s.nav, x); src.onYaw = (t, a) => s.nav.yaw(t, a, 90, 0); }
   live = { s, sim: src, x: 1, page: 0, pages: [...(beach ? ["Course", "Map", "Numbers"] : ["Numbers", "Piece"]), ...(sim || cfg.eye ? ["Around"] : []), ...(filming ? ["Camera"] : []), "Stroke", "Hal"], last: performance.now(), saved: performance.now(), motion };
   if (!sim && fresh()) s.fix({ ...gps.fix, t: gps.fix.t });
@@ -409,9 +409,9 @@ function paintCamera(s) {
 
 /** The warning strip, over every page. */
 function paintHazard(s) {
-  if (!s.look) return; const w = s.look.worst, t = w && !KINDS[w.k].quiet ? w : null, el = $("#l-haz", box), side = t && sideOf(t), h = !t ? "" : `<b>${KINDS[t.k].name} ${Math.round(t.range)} m</b><span>${t.level === 2 ? "Hold it up! Look round" : `Look round${side ? `, ${side} side, your ${(side === "stroke") !== !!cfg.cox ? "right" : "left"}` : ""}`}</span>`;
+  if (!s.look) return; const t = s.look.worst, el = $("#l-haz", box), side = t && sideOf(t), h = !t ? "" : `<b>${KINDS[t.k].name} ${Math.round(t.range)} m</b><span>${t.level === 2 ? "Hold it up! Look round" : `Look round${side ? `, ${side} side, your ${(side === "stroke") !== !!cfg.cox ? "right" : "left"}` : ""}`}</span>`;
   if (live.hazH !== h) { live.hazH = h; el.hidden = !t; el.className = `hazard ${t?.level === 2 ? "now" : ""}`; el.innerHTML = h; }
-  put("#l-eye", { off: canLink() || live.sim ? "Looking for the bow eye. Look round yourself." : "This page can't reach the bow eye. Look round yourself.", lost: "Bow eye lost. Look round yourself.", blind: "The bow eye can't see. Look round yourself.", live: s.look.shown.length ? "Tap to change the view. Keep looking round." : "Nothing seen ahead. Keep looking round." }[s.look.state]);
+  put("#l-eye", { off: canLink() || live.sim ? "Looking for the bow eye. Look round yourself." : "This page can't reach the bow eye. Look round yourself.", lost: "Bow eye lost. Look round yourself.", blind: "The bow eye can't see. Look round yourself.", live: s.look.msg?.lidar === false ? "The lidar has stopped, so logs may not show. Look round." : s.look.shown.length ? "Tap to change the view. Keep looking round." : "Nothing seen ahead. Keep looking round." }[s.look.state]);
 }
 /** Drawn about 25 times a second, and only while its page is showing. */
 function paintAround(t) {

@@ -51,3 +51,18 @@ test("only the unit can reach the eye, not an https page", () => {
   assert.equal(canLink({ protocol: "https:" }), false); assert.equal(canLink({ protocol: "http:" }), true);
   assert.equal(eyeURL(""), "ws://boweye.local:8765"); assert.equal(eyeURL("10.0.0.9:9000"), "ws://10.0.0.9:9000"); assert.equal(eyeURL("ws://x.local/a"), "ws://x.local:8765");
 });
+test("a bird never hides a boat or swimmer behind it", () => {
+  for (const [k, v, y0] of [["boat", -4, 70], ["person", 0, 40]]) for (let seed = 1; seed <= 20; seed++) {
+    const L = new Lookout(), r = new River(seed); let y = y0, t = 0, first = null;
+    while (y > 0) { t += 0.1; y += (v - 4) * 0.1; L.hear(t, { v: 1, fov: 22, ok: true, c: [{ b: r.gauss(0.4), r: y + r.gauss(0.08 * y), s: 0.15 * y + 0.5, k, p: 0.7 }, { b: 3 + r.gauss(0.4), r: Math.max(2, Math.min(y - 2, 12) + r.gauss(0.5)), s: 2, k: "bird", p: 0.7 }].filter(c => c.r > 1) }); const w = L.tick(t, 4); if (w) { assert.doesNotMatch(w.text, /Bird/); if (/Boat|Swimmer/.test(w.text)) first ??= y / (4 - v); } }
+    assert.ok(first > 5, `${k} seed ${seed}: ${first}`);
+  }
+});
+test("a pod that never answers, or a dead lidar, is spoken once", () => {
+  const L = new Lookout(), a = []; for (let i = 0; i < 600; i++) { const w = L.tick(i / 10, 4); if (w) a.push(w.text); } assert.deepEqual(a, ["I can't find the bow eye. Look round."]);
+  const M = new Lookout(), b = []; for (let i = 0; i < 600; i++) { M.hear(i / 10, { v: 1, ok: true, c: [], lidar: i < 100 }); const w = M.tick(i / 10, 4); if (w) b.push(w.text); } assert.deepEqual(b, ["The lidar has stopped. Look round."]);
+  const N = new Lookout(); for (let i = 0; i < 100; i++) { N.hear(i / 10, { v: 1, ok: true, c: [], lidar: null }); assert.equal(N.tick(i / 10, 4), null); }
+});
+test("hazards are marked so the app can beep", () => {
+  const sim = new Simulator(), s = new Session(0, { eye: true }), r = new River(), kinds = new Set(); for (let i = 0; i < 900; i++) { sim.run(0.1, () => ({ rate: 22, ratio: 2, speed: 4 }), (...a) => s.imu(...a), f => s.fix(f)); const m = r.run(0.1, sim.v); if (m) s.ahead(sim.t, m); s.tick(sim.t); } s.talk.forEach(l => kinds.add(l.kind)); assert.ok(kinds.has("warn") && kinds.has("alarm"));
+});

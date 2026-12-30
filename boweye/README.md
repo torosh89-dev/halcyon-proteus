@@ -15,9 +15,10 @@ Rowers sit facing the stern, so Proteus's own cameras see the rower and the bank
 
 ## What it can't do yet
 
-- **It can't name logs.** The ready-made network has no label for them. Until you train one on pictures of logs (Sony's IMX500 tools convert it; then set `model` and `labels`), only the lidar can notice one, dead ahead, as "Something". Low logs may sit under its beam.
+- **It can't name logs.** The ready-made network has no label for them. Until you train one on pictures of logs (Sony's IMX500 tools convert it; then set `model` and `labels`), only the lidar can notice one, dead ahead, as "Something".
 - **How far it sees is unmeasured.** In simulation, something first seen 40 m off gives about 9 s of warning at 4 m/s, 20 m about 4.5 s, and 12 m about 2.5 s. An oncoming boat first seen at 35 m gives about 4 s.
 - It sees about 24 degrees each side of straight ahead. Proteus's side cameras could fill in the rest by sending the same messages, but the board that switches between them doesn't exist yet, so there is no program for them.
+- **The lidar passes over most logs.** Its level beam is still about 0.2 m above the water at 20 m, so it catches a low log only when the bow dips.
 - **Silence from the lidar never means clear.** Water swallows or scatters most of its light.
 
 ## Parts and cost
@@ -29,7 +30,7 @@ US dollars, December 2026. **P** is a price seen in a shop; **E** is an estimate
 | Raspberry Pi AI Camera, with its Pi Zero cable | 1 | 70 | P |
 | Raspberry Pi Zero 2 W | 1 | 15 | P |
 | High-endurance microSD card, 32 GB | 1 | 10 | E |
-| Certified slim USB power bank, 5,000 mAh, 5 V 2 A, up to 105 × 65 × 16 mm | 1 | 27 | P |
+| Certified slim USB power bank, 5,000 mAh, 5 V 2 A, no longer than about 75 mm (see below) | 1 | 27 | P |
 | IP67 USB-C panel socket, M12 neck, with cap and lead | 1 | 8 | E |
 | IP67 12 mm latching push switch | 1 | 6 | E |
 | USB-A to bare-wire lead, 24 AWG silicone wire, 2 four-pin connector pairs, heat-shrink | | 12 | E |
@@ -48,6 +49,7 @@ US dollars, December 2026. **P** is a price seen in a shop; **E** is an estimate
 
 - Filament is costed by weight. Three new spools cost more like $70.
 - The camera-only version needs a plate over the lidar's opening, which isn't drawn yet.
+- The case is drawn round a 105 mm power bank, which leaves only 5.5 mm at each end: no room for its plugs. Use a bank of about 75 mm or less with right-angle plugs, packed with foam, or make the case longer. Never force a plug in. The $27 is the price of a longer bank, so check the price of a short one.
 - Check the power bank stays on at a low load. Some switch themselves off.
 
 ## Set it up

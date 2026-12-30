@@ -3,6 +3,7 @@
 //
 // A sighting message, one per camera frame:
 //   {v: 1, src: "bow", fov: 22, ok: true, why: null, c: [{b, r, s, k, p, l}]}
+//   lidar (optional): true working, false stopped, null not fitted
 //   b bearing in degrees (+ is bow side), r range in m, s how unsure r is in m, k kind, p confidence 0-1, l 1 if the lidar measured it.
 const rad = Math.PI / 180, clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
@@ -50,7 +51,8 @@ export class Lookout {
   /** off: never heard from. lost: it stopped. blind: it's running but can't see. live: working. */
   get state() { return !this.msg ? "off" : this.now - this.msgT > 2 ? "lost" : this.msg.ok ? "live" : "blind"; }
   get shown() { return this.tracks.filter(t => t.sure); }
-  get worst() { return this.shown.reduce((a, t) => t.level && (!a || t.level > a.level || (t.level === a.level && t.eta < a.eta)) ? t : a, null); }
+  /** The most pressing thing. Birds are drawn but never chosen, or one could hide the boat behind it. */
+  get worst() { return this.shown.filter(t => !KINDS[t.k].quiet).reduce((a, t) => t.level && (!a || t.level > a.level || (t.level === a.level && t.eta < a.eta)) ? t : a, null); }
 
   hear(t, msg) {
     if (msg?.v !== 1 || !Array.isArray(msg.c)) return false; this.move(t); this.msg = msg; this.msgT = t; if (!msg.ok) return true;
@@ -70,13 +72,15 @@ export class Lookout {
   }
   /** Call ~10 times a second. Returns a line to say, or null. */
   tick(t, speed) {
-    this.move(t, speed); const st = this.state;
+    this.move(t, speed); const st = this.state; this.t0 ??= t;
+    if (st === "off") { if (t - this.t0 > 10 && !this.toldOff) { this.toldOff = true; return { text: "I can't find the bow eye. Look round.", level: 1 }; } return null; }
+    if (st === "live" && this.msg.lidar === false && !this.lidarOut) { this.lidarOut = true; return { text: "The lidar has stopped. Look round.", level: 1 }; } if (this.msg.lidar) this.lidarOut = false;
     if (st === "live") { this.wasLive = true; this.quietT = null; } else if (this.wasLive) { this.quietT ??= t; if (t - this.quietT > 1 && t - this.lostT > 60) { this.lostT = t; this.wasLive = false; return { text: st === "blind" ? "The bow eye can't see. Look round." : "I've lost the bow eye. Look round.", level: 2 }; } }
     for (const tr of this.shown) {
       const c = closest(tr), k = KINDS[tr.k], hit = c.d < REACH + k.half + Math.min(tr.sd, 2) * 0.5; tr.eta = c.t; tr.miss = c.d;
       const lv = !hit || c.t > WARN ? 0 : c.t > DANGER ? 1 : 2; if (lv >= tr.level) { tr.level = lv; tr.levelT = t; } else if (t - tr.levelT > 1.2) { tr.level = lv; tr.levelT = t; }
     }
-    const w = this.worst; if (!w || KINDS[w.k].quiet) return null; const was = this.told.get(w.id);
+    const w = this.worst; if (!w) return null; const was = this.told.get(w.id);
     if (was && w.level <= was.level && !(w.level === 2 && t - was.t > 4)) return null;
     this.told.set(w.id, { level: w.level, t }); if (this.told.size > 60) this.told.delete(this.told.keys().next().value); return { text: words(w), level: w.level, id: w.id };
   }

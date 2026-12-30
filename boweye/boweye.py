@@ -37,11 +37,16 @@ KIND = {"boat": "boat", "person": "person", "bird": "bird", "log": "log", "debri
 class Lidar(threading.Thread):
     def __init__(self, port):
         super().__init__(daemon=True)
-        self.port, self.r, self.t = port, None, 0.0
+        self.port, self.r, self.t, self.heard = port, None, 0.0, 0.0
 
     @property
     def now(self):
         return self.r if time.monotonic() - self.t < 0.3 else None
+
+    @property
+    def ok(self):
+        """Frames are arriving. "No echo" frames count: a loose plug sends nothing at all."""
+        return time.monotonic() - self.heard < 1
 
     def run(self):
         import serial
@@ -52,6 +57,7 @@ class Lidar(threading.Thread):
                     while True:
                         buf += s.read(max(9, s.in_waiting))
                         for r, _ in parse(buf):
+                            self.heard = time.monotonic()
                             got = steady.add(r)
                             if got is not None:
                                 self.r, self.t = got, time.monotonic()
@@ -147,7 +153,7 @@ async def serve(cfg, pretend):
         blind = seen = time.monotonic()
         while True:
             now = time.monotonic()
-            msg = {"v": 1, "src": "bow", "t": round(now - t0, 2), "fov": round(half_view(win), 1), "ok": True, "why": None, "c": []}
+            msg = {"v": 1, "src": "bow", "t": round(now - t0, 2), "fov": round(half_view(win), 1), "ok": True, "why": None, "c": [], "lidar": (lidar.ok or now - t0 < 5) if lidar else None}
             if pretend:
                 msg["c"] = fake(now - t0)
                 await asyncio.sleep(0.1)

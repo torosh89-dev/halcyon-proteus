@@ -45,7 +45,7 @@ Rowers can't see where they're going. The bow eye is a small camera and lidar po
 - The **Around** page draws your boat from behind, with what's ahead of it. Tap to look from above. Left and right are swapped, as in a mirror, so things appear on the side where you'd turn to look. Settings > Phone faces > Cox swaps them back.
 - On every page, a red outline means something is under 12 seconds away and in your path. Solid red with "Hold it up!" means under 6.
 - The pale shape under each object is where it could be. It's long when the range is a guess.
-- If the pod stops or can't see, the page and Hal say so.
+- If the pod can't be found, stops, can't see, or loses its lidar, the page and Hal say so.
 
 **It is an aid, not a lookout. Keep looking round.** It has never been on the water. It can miss low logs, swimmers, and anything in glare, fog or the dark. No warning doesn't mean clear water.
 
@@ -74,7 +74,7 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 - Body technique cues need the camera on (see above), or a session's `strokes.csv` from the unit, imported in the Log.
 - The turn call is only as good as the phone's GPS, usually 3 to 5 m out on open water. Marks and times carry the same error.
 - iPhones don't tell web apps about volume-button presses, so buoys are marked by tapping the screen, by voice or with a Bluetooth clicker.
-- Hazard warnings have no recordings yet, so they use the device's own voice, and on a unit with none they only show on screen.
+- Hazard warnings have no recordings yet, so they use the device's own voice. They beep first, even with Hal muted or no voice at all.
 - Tested with simulated and replayed signals, not yet in a boat. Check the first outings against a speedcoach you trust.
 
 ## Develop
