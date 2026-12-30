@@ -1,6 +1,6 @@
 # Halcyon Proteus for iPhone
 
-The Proteus speedcoach as a phone app: split and distance from GPS, stroke rate from the phone's accelerometer, workouts, and Hal. The stroke detector, GPS tracker, cue engine, coaching knowledge and voice commands are ported from the unit's code in `Halcyon-Proteus/src`.
+The Proteus rowing device as a phone app: split and distance from GPS, stroke rate from the phone's accelerometer, workouts, and Hal. The stroke detector, GPS tracker, cue engine, coaching knowledge and voice commands are ported from the unit's code in `Halcyon-Proteus/src`.
 
 ## Put it on your iPhone
 
@@ -59,7 +59,7 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 - Body technique cues need the camera on (see above), or a session's `strokes.csv` from the unit, imported in the Log.
 - The turn call is only as good as the phone's GPS, usually 3 to 5 m out on open water. Marks and times carry the same error.
 - iPhones don't tell web apps about volume-button presses, so buoys are marked by tapping the screen, by voice or with a Bluetooth clicker.
-- Tested with simulated and replayed signals, not yet in a boat. Check the first outings against a speedcoach you trust.
+- Tested with simulated and replayed signals, not yet in a boat. Check the first outings against a rowing device you trust.
 
 ## Develop
 
