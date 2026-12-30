@@ -4,7 +4,7 @@
 #include <cstring>
 
 namespace aetos {
-#include "fonts.inc"
+#include HALCYON_FONTS
 void Canvas::clear(bool white) { memset(px, white ? 0xff : 0, sizeof px); }
 void Canvas::invert() { for (auto& row : px) for (auto& b : row) b = ~b; }
 void Canvas::box(int x, int y, int w, int h, bool white) { for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) dot(i, j, white); }

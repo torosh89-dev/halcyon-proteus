@@ -1,8 +1,7 @@
 // Heart rate over Bluetooth: finds straps and watches, stays connected to the chosen one and reads its beats.
 #include <atomic>
 #include <mutex>
-#include "drivers.hpp"
-#include "board.hpp"
+#include "radio.hpp"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -107,7 +106,7 @@ bool startHeart() {
   ble_hs_cfg.sync_cb = [] { if (!ble_hs_util_ensure_addr(0) && !ble_hs_id_infer_auto(0, &me)) synced = true; }; ble_hs_cfg.reset_cb = [](int) { synced = joining = false; conn = NONE; };
   ble_hs_cfg.store_status_cb = ble_store_util_status_rr; ble_hs_cfg.sm_io_cap = BLE_SM_IO_CAP_NO_IO; ble_hs_cfg.sm_bonding = 1; ble_hs_cfg.sm_sc = 1;
   ble_hs_cfg.sm_our_key_dist = ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
-  ble_svc_gap_device_name_set("Halcyon Aetos"); ble_store_config_init(); up = true;
+  ble_svc_gap_device_name_set(HALCYON_NAME); ble_store_config_init(); up = true;
   nimble_port_freertos_init([](void*) { nimble_port_run(); nimble_port_freertos_deinit(); }); xTaskCreatePinnedToCore(heartTask, "heart", 4096, nullptr, 3, nullptr, 0); return true;
 }
 void stopHeart() { if (!up.exchange(false)) return; synced = false; if (!nimble_port_stop()) nimble_port_deinit(); }

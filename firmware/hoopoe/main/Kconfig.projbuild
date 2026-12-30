@@ -1,0 +1,7 @@
+menu "Halcyon Hoopoe"
+  config HOOPOE_BENCH
+    bool "Bench check: no wiring needed"
+    default n
+    help
+      Rows a practice piece on the bare board (or in Espressif's simulator), saves it, reads it back and prints the result, instead of using the screen, sensors and radio.
+endmenu

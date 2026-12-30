@@ -2,7 +2,7 @@
 #pragma once
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
-#include "esp_timer.h"
+#include "radio.hpp"
 
 namespace pin {
 constexpr gpio_num_t START = GPIO_NUM_16, LAP = GPIO_NUM_2, TALK = GPIO_NUM_42;               // each key joins its pin to GND
@@ -14,4 +14,3 @@ constexpr gpio_num_t AMP_BCLK = GPIO_NUM_4, AMP_LRC = GPIO_NUM_5, AMP_DATA = GPI
 constexpr gpio_num_t POWER = GPIO_NUM_38;               // high while running: switches the screen, sensors, card and amplifier on
 constexpr int BATTERY_CH = 0;                           // GPIO1: the battery through two equal resistors
 }
-inline double seconds() { return esp_timer_get_time() / 1e6; }

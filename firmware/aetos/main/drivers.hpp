@@ -22,5 +22,4 @@ constexpr const char* ROOT = "/sd/";
 // audio.cpp: Hal's voice
 void startVoice(); void speak(const aetos::Lines& phrases, bool urgent); void hushVoice(); void setVolume(int step); void stopVoice();
 
-// heart.cpp: a heart rate strap or watch, over Bluetooth
-bool startHeart(); void stopHeart(); void searchHeart(bool on); void useHeart(const aetos::HeartDevice& d); aetos::HeartNow heartNow();
+#include "radio.hpp"

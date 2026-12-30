@@ -1,5 +1,10 @@
-// A 400 x 240 black and white picture, laid out the way the Sharp memory screen takes it: one bit a dot, 1 = white.
+// A black and white picture, one bit a dot, 1 = white. 400 x 240 for the Sharp memory screen unless a model sets its own size.
 #pragma once
+#ifndef HALCYON_W
+#define HALCYON_W 400
+#define HALCYON_H 240
+#define HALCYON_FONTS "fonts.inc"
+#endif
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -12,7 +17,7 @@ enum class Align { Left, Centre, Right };
 
 class Canvas {
  public:
-  static constexpr int W = 400, H = 240, STRIDE = W / 8;
+  static constexpr int W = HALCYON_W, H = HALCYON_H, STRIDE = W / 8;
   uint8_t px[H][STRIDE];
   void clear(bool white = true);
   void dot(int x, int y, bool white) { if (x < 0 || y < 0 || x >= W || y >= H) return; const uint8_t m = 0x80 >> (x & 7); if (white) px[y][x >> 3] |= m; else px[y][x >> 3] &= ~m; }

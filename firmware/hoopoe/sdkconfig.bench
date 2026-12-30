@@ -1,0 +1,5 @@
+# Added on top of sdkconfig.defaults for the bench check. Espressif's simulator shows the ordinary serial port.
+CONFIG_HOOPOE_BENCH=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=n
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=n
