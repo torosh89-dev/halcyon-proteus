@@ -5,6 +5,7 @@ S,R=sys.argv[1],sys.argv[2]
 # id: prefix, units per mm, axes
 M={'hoopoe':('4c8c',51.6,'z'),'aetos':('323e',46.5,'z'),'proteus':('a049',31.4,'z'),'bowseye':('1ae3',29.4,'z')}
 LIFT={('aetos',18):.3,('aetos',22):.55,('aetos',38):.3,('aetos',39):.4,('aetos',40):.4,('proteus',11):.3,('proteus',21):.5,('proteus',22):.5,('proteus',23):.5,('proteus',26):.6,('proteus',53):.9}
+if len(sys.argv)>3: LIFT={k:v*.6 for k,v in LIFT.items()}   # any third argument: write shapes for tools/site-renders.py instead (use a copy of this repository)
 def kind(c,idx,name):
   r,g,b=c>>16,c>>8&255,c&255
   if c in(0xc3c5c7,0xc7ccd1,0xb9bbbd,0xc9ccd0,0xd9dde0,0xb8babd,0x9a968f): return 'metal'
@@ -50,7 +51,7 @@ for n,(pre,u,up) in M.items():
     # the picture and lettering are thousandths above the window; lift them so they don't flicker
     up_=LIFT.get((n,idx),0); V=[[v[j]+ax[j]*up_ for j in range(3)] for v in V]
     p=array.array('h',[round(x*100) for v in V for x in v]); i=array.array('H',I)
-    out.append(dict(c='%06x'%c,k=kind(c,idx,n),z=round(cz,1),p=base64.b64encode(p.tobytes()).decode(),i=base64.b64encode(i.tobytes()).decode()))
+    out.append(dict(**({'n':idx} if len(sys.argv)>3 else {}),c='%06x'%c,k=kind(c,idx,n),z=round(cz,1),p=base64.b64encode(p.tobytes()).decode(),i=base64.b64encode(i.tobytes()).decode()))
   json.dump(dict(axis=[round(a,4) for a in ax],size=[round(h-l,1) for h,l in zip(hi,lo)],parts=out),open(f'{R}/site/models/{n}.json','w'),separators=(',',':'))
 # Hal clips
 h=json.load(open(R+'/voice/hal.json'))['clips'];b=open(R+'/voice/hal.bin','rb').read()

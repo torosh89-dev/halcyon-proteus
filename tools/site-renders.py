@@ -1,0 +1,85 @@
+# Renders the product pictures in site/media/photos with Blender's Cycles. Needs Python 3.13 and: pip install bpy numpy
+# First run tools/site-models.py on a COPY of this repository with a third argument, then:
+# python tools/site-renders.py <that copy> <hoopoe|aetos|proteus|bowseye> <out.png> 1600 1300 96 [close]
+import bpy,json,sys,base64,math,array,time
+from mathutils import Vector,Matrix
+import numpy as np
+a=sys.argv[1:]; root,name,out,W,H,SPP=a[0],a[1],a[2],int(a[3]),int(a[4]),int(a[5]); clear='clear' in a[6:]
+HUE=dict(hoopoe='f5b98b',aetos='e98069',proteus='a3cdc3',bowseye='bcc6e6')
+SCREEN={('hoopoe',8),('hoopoe',23),('aetos',18),('aetos',22),('aetos',38),('aetos',39),('aetos',40),('proteus',11),('proteus',21),('proteus',22),('proteus',23),('proteus',26),('proteus',53),('proteus',75)}
+def lin(h):
+    c=[int(h[i:i+2],16)/255 for i in(0,2,4)]; return tuple(x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4 for x in c)+(1,)
+RADIUS=dict(aetos=12.5,proteus=12.5)
+bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene
+d=json.load(open(f'{root}/site/models/{name}.json')); TIP=math.radians(-37) if name in('aetos','proteus') and 'stage' not in a else 0
+mats={}
+def mat(c,k,screen):
+    key=(c,k,screen)
+    if key in mats: return mats[key]
+    m=bpy.data.materials.new(str(key)); m.use_nodes=True; nt=m.node_tree; N=nt.nodes; L=nt.links; b=next(n for n in N if n.type=='BSDF_PRINCIPLED'); out_=next(n for n in N if n.type=='OUTPUT_MATERIAL')
+    I=b.inputs; I['Base Color'].default_value=lin(c)
+    bev=N.new('ShaderNodeBevel'); bev.samples=6; bev.inputs['Radius'].default_value=.0035
+    last=bev.outputs[0]
+    def bump(scale,strength,dist,detail=2):
+        nonlocal last
+        tc=N.new('ShaderNodeTexCoord'); n=N.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=scale; n.inputs['Detail'].default_value=detail; L.new(tc.outputs['Object'],n.inputs['Vector'])
+        bp=N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=strength; bp.inputs['Distance'].default_value=dist; L.new(n.outputs[0],bp.inputs['Height']); L.new(last,bp.inputs['Normal']); last=bp.outputs[0]
+    if screen: I['Roughness'].default_value=.55; I['Coat Weight'].default_value=1; I['Coat Roughness'].default_value=.02
+    if screen:
+        # the screen layers are flat; saying so directly avoids facets from the rounded coordinates
+        x=d['axis']; nn=Matrix.Rotation(TIP,3,'X')@Vector((x[0],-x[2],x[1])); cx=N.new('ShaderNodeCombineXYZ')
+        for i in range(3): cx.inputs[i].default_value=nn[i]
+        L.new(cx.outputs[0],I['Normal']); L.new(cx.outputs[0],I['Coat Normal']); mats[key]=m; return m
+    elif c in('dfe8ea','cfe0e4'):
+        # clear window: see straight through it, with a true reflection on top
+        tr=N.new('ShaderNodeBsdfTransparent'); gl=N.new('ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value=.02; fr=N.new('ShaderNodeFresnel'); fr.inputs[0].default_value=1.49; mx=N.new('ShaderNodeMixShader')
+        tr.inputs[0].default_value=(.96,.97,.97,1); L.new(fr.outputs[0],mx.inputs[0]); L.new(tr.outputs[0],mx.inputs[1]); L.new(gl.outputs[0],mx.inputs[2]); L.new(mx.outputs[0],out_.inputs['Surface']); mats[key]=m; return m
+    elif k=='glass' or (c=='1a100c' and (name in('aetos','proteus'))): I['Roughness'].default_value=.12; I['Coat Weight'].default_value=1; I['Coat Roughness'].default_value=.015
+    elif k in('metal','brass'): I['Metallic'].default_value=1; I['Roughness'].default_value=.27; bump(60,.05,.001)
+    elif k=='rubber': I['Roughness'].default_value=.62; bump(140,.22,.0012); 
+    else:
+        I['Roughness'].default_value=.4; I['Subsurface Weight'].default_value=.06; I['Subsurface Radius'].default_value=(.02,.012,.008); I['Subsurface Scale'].default_value=.5
+        bump(170,.13,.0009,3)
+        # slight unevenness in the shine, as on moulded plastic that has been handled
+        tc=N.new('ShaderNodeTexCoord'); n=N.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=3; n.inputs['Detail'].default_value=6; mr=N.new('ShaderNodeMapRange'); mr.inputs['To Min'].default_value=.33; mr.inputs['To Max'].default_value=.47; L.new(tc.outputs['Object'],n.inputs['Vector']); L.new(n.outputs[0],mr.inputs[0]); L.new(mr.outputs[0],I['Roughness'])
+    L.new(last,I['Normal']); mats[key]=m; return m
+R=Matrix.Rotation(TIP,4,'X'); lo=Vector((9e9,)*3); hi=-lo; obs=[]
+for p in d['parts']:
+    v=np.frombuffer(base64.b64decode(p['p']),np.int16).reshape(-1,3)/1e4; f=np.frombuffer(base64.b64decode(p['i']),np.uint16).reshape(-1,3)
+    v=np.stack([v[:,0],-v[:,2],v[:,1]],1)
+    u,inv=np.unique(np.round(v,5),axis=0,return_inverse=True); f=inv.reshape(-1)[f]; f=f[(f[:,0]!=f[:,1])&(f[:,1]!=f[:,2])&(f[:,0]!=f[:,2])]
+    me=bpy.data.meshes.new(str(p['n'])); me.from_pydata(u.tolist(),[],f.tolist()); me.update(); me.shade_smooth(); me.set_sharp_from_angle(angle=math.radians(32))
+    o=bpy.data.objects.new(str(p['n']),me); me.materials.append(mat(p['c'],p['k'],(name,p['n']) in SCREEN)); sc.collection.objects.link(o); o.matrix_world=R; obs.append(o)
+    for q in u: w=R@Vector(q); lo=Vector(map(min,lo,w)); hi=Vector(map(max,hi,w))
+off=Matrix.Translation((-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-lo.z))
+LO0,HI0=lo.copy(),hi.copy(); LIFTZ=.55 if name in('aetos','proteus') and TIP else 0
+for o in obs: o.matrix_world=off@o.matrix_world
+RAIL=dict(aetos=(-36.9,),proteus=(-45.5,)).get(name)
+if RAIL and TIP:
+    ym=17.4/100; cz=RAIL[0]/100; rad=float(RADIUS[name])/100
+    bpy.ops.mesh.primitive_cylinder_add(vertices=160,radius=rad,depth=14,rotation=(0,math.pi/2,0)); o=bpy.context.object; o.location=(-(LO0.x+HI0.x)/2,-cz-(LO0.y+HI0.y)/2,ym); bpy.ops.object.shade_smooth()
+    m=mat('b8babd','metal',False).copy(); o.data.materials.append(m)
+size=hi-lo; print(name,'size',[round(x*100) for x in size])
+# studio
+def hexmat(c,rough):
+    m=bpy.data.materials.new('s'); m.use_nodes=True; b=next(n for n in m.node_tree.nodes if n.type=='BSDF_PRINCIPLED'); b.inputs['Base Color'].default_value=lin(c); b.inputs['Roughness'].default_value=rough; return m
+FL=-LIFTZ
+vs=[];n=24;prof=[(-14,0),(3.2,0)]+[(3.2+2.6*math.sin(t*math.pi/2/n),2.6-2.6*math.cos(t*math.pi/2/n)) for t in range(1,n+1)]+[(5.8,16)]
+for y,z in prof: vs+=[(-22,y,z+FL),(22,y,z+FL)]
+me=bpy.data.meshes.new('sweep'); me.from_pydata(vs,[],[(2*i,2*i+1,2*i+3,2*i+2) for i in range(len(prof)-1)]); me.shade_smooth(); s=bpy.data.objects.new('sweep',me); me.materials.append(hexmat(HUE[name],.6)); sc.collection.objects.link(s)
+if clear: s.is_shadow_catcher=True; sc.render.film_transparent=True
+def area(loc,size,power,at,col=(1,1,1),sy=None):
+    l=bpy.data.lights.new('l','AREA'); l.energy=power; l.size=size; l.color=col; l.shape='RECTANGLE'; l.size_y=sy or size; o=bpy.data.objects.new('l',l); o.location=loc; o.rotation_euler=(Vector(at)-Vector(loc)).to_track_quat('-Z','Y').to_euler(); sc.collection.objects.link(o)
+mid=Vector((0,0,size.z*.5))
+area((-3.4,-2.2,4.2),2.6,190,mid,(1,.95,.88)); area((4.2,-1.2,2.4),1.1,90,mid,(.9,.95,1),3); area((.6,2.6,4),3,130,mid,(1,.98,.95),1); area((0,-1,6),4,60,mid)
+w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(1,.97,.93,1); w.node_tree.nodes['Background'].inputs[1].default_value=.28
+VIEW=dict(hoopoe=(-24,12),aetos=(-20,27),proteus=(-18,27),bowseye=(-32,20))
+yaw,pit=map(math.radians,VIEW[name]);cam=bpy.data.cameras.new('c'); cam.lens=85; co=bpy.data.objects.new('c',cam); sc.collection.objects.link(co); sc.camera=co
+dirn=Vector((math.sin(yaw)*math.cos(pit),-math.cos(yaw)*math.cos(pit),math.sin(pit))); ext=max(size.x+size.y*.5,(size.z+size.y*.35)*W/H*1.0); dist=ext*1.22*cam.lens/cam.sensor_width; at=Vector((0,0,size.z*.47)); co.location=at+dirn*dist; co.rotation_euler=(at-co.location).to_track_quat('-Z','Y').to_euler()
+if 'close' in a:
+    C=dict(hoopoe=((.12,-.32,.62),(-38,16),.62),aetos=((-.1,-.3,.72),(-42,30),.62),proteus=((.05,-.3,1.0),(38,24),.6),bowseye=((.1,-1.0,.45),(-34,12),.55))[name]
+    yaw,pit=map(math.radians,C[1]); dirn=Vector((math.sin(yaw)*math.cos(pit),-math.cos(yaw)*math.cos(pit),math.sin(pit))); at=Vector(C[0]); co.location=at+dirn*dist*C[2]; co.rotation_euler=(at-co.location).to_track_quat('-Z','Y').to_euler()
+cam.dof.use_dof=True; cam.dof.focus_distance=(co.location-(at if 'close' in a else Vector((0,-size.y*.4,size.z*.55)))).length; cam.dof.aperture_fstop=1.4*dist/8 if False else 0.6
+sc.render.engine='CYCLES'; cy=sc.cycles; cy.device='CPU'; cy.samples=SPP; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.02; cy.use_denoising=True; cy.max_bounces=8; cy.sample_clamp_indirect=6
+sc.render.resolution_x=W; sc.render.resolution_y=H; sc.view_settings.view_transform='Khronos PBR Neutral'; sc.view_settings.exposure=-.4; sc.render.filepath=out; sc.render.image_settings.file_format='PNG'
+t=time.time(); bpy.ops.render.render(write_still=True); print(name,'took',round(time.time()-t),'s')
