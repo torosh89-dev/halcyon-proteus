@@ -13,6 +13,7 @@ import { inOrder, demoCourse, steer, unproject } from "./course.js";
 import { River, KINDS, sideOf } from "./ahead.js";
 import { EyeLink, canLink } from "./link.js";
 import { Scene } from "./scene.js";
+import { Race, tail } from "./sides.js";
 
 const { settings: cfg, keep } = S, { fmtSplit, fmtTime } = H;
 const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
@@ -108,7 +109,7 @@ const TABS = {
       ${beach ? `<button class="face" data-a="course"><span class="what">${what}</span><span class="how">${how}</span><span class="edit">${nb ? "Change course" : "Mark the course"}</span></button>` : `<button class="face" data-a="build" aria-label="Change workout. ${esc(wName(w))}"><span class="what">${wName(w)}</span><span class="how">${wHow(w)}</span><span class="edit">Change workout</span></button>`}
       <button class="drop" id="start" data-a="start"><span>Start</span></button>
       <p class="ready"><span id="gps">${gpsText()}</span><span>${cfg.voice ? "Hal is on" : "Hal is muted"}</span></p>
-      <div class="group" style="margin-top:20px"><button class="item" data-a="camera"><span><b>Camera</b><small>${cfg.camera ? `Hal watches your stroke${cfg.film ? " and films it" : ""}` : "Off. Hal can watch your stroke and film it"}</small></span><span class="mute" aria-hidden="true">›</span></button><button class="item" data-a="eye"><span><b>Bow eye</b><small>${cfg.eye ? "Watches the water ahead and warns you" : "Off. Shows what's ahead of the boat, behind your back"}</small></span><span class="mute" aria-hidden="true">›</span></button></div>
+      <div class="group" style="margin-top:20px"><button class="item" data-a="camera"><span><b>Camera</b><small>${cfg.camera ? `Hal watches your stroke${cfg.film ? " and films it" : ""}` : "Off. Hal can watch your stroke and film it"}</small></span><span class="mute" aria-hidden="true">›</span></button><button class="item" data-a="eye"><span><b>Bow eye</b><small>${cfg.eye ? "Watches the water ahead and warns you" : "Off. Shows what's ahead of the boat, behind your back"}</small></span><span class="mute" aria-hidden="true">›</span></button><button class="item" data-a="sides"><span><b>Side crews</b><small>${cfg.sides ? "Hal tells you who's gaining and who's dropping back" : "Off. Hal can tell you where the crews beside you are"}</small></span><span class="mute" aria-hidden="true">›</span></button></div>
       ${beach ? "" : `<h2>Workouts</h2><div class="chips">${PRESETS.map((p, i) => `<button class="chip" data-p="${i}" aria-pressed="${same(p, w)}">${wName(p)}</button>`).join("")}</div>`}
       <h2>Last seven days</h2><p class="mute" style="margin:-4px auto 12px">${sum ? `${km(sum)} rowed. The bigger the drop, the further you went.` : "Each day you row leaves a drop of ink here."}</p>
       <div class="week">${days.map((d, i) => `<div class="${m[i] ? "on" : ""} ${i === 6 ? "today" : ""}" aria-label="${d.toLocaleDateString("en-GB", { weekday: "long" })}: ${km(m[i])}"><span><i style="width:${m[i] ? Math.max(20, Math.sqrt(m[i] / top) * 100).toFixed(0) : 14}%"></i></span>${d.toLocaleDateString("en-GB", { weekday: "short" })}</div>`).join("")}</div>
@@ -148,7 +149,7 @@ function render() { TABS[tab](); $$("#tabs button").forEach(b => b.dataset.tab =
 $("#tabs").onclick = e => { const t = e.target.closest("button")?.dataset.tab; if (t) { const was = FIG[tab]; tab = t; render(); view.scrollTop = 0; morph($(".fig", view), was); } };
 view.onclick = e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.mode && d.mode !== cfg.mode) { keep({ mode: d.mode }); render(); } if (d.a === "course") courseScreen(); if (d.a === "camera") cameraSheet(); if (d.a === "eye") eyeSheet();
+  if (d.mode && d.mode !== cfg.mode) { keep({ mode: d.mode }); render(); } if (d.a === "course") courseScreen(); if (d.a === "camera") cameraSheet(); if (d.a === "eye") eyeSheet(); if (d.a === "sides") sidesSheet();
   if (d.a === "start") start(false); if (d.a === "sim") start(true); if (d.a === "build") builder(); if (d.a === "intro") { V.hush(); openAgain(true); }
   if (d.p) { const p = PRESETS[d.p]; keep({ workout: p.kind ? { ...p } : null }); const x = $(".chips").scrollLeft, y = view.scrollTop; render(); $(".chips").scrollLeft = x; view.scrollTop = y; }
   if (d.s) showSession(d.s);
@@ -264,6 +265,22 @@ function eyeSheet() {
   draw(); sheet.onclick = e => { if (e.target.closest("[data-k=eye]")) { keep({ eye: !cfg.eye }); draw(); } };
 }
 
+// ---------------------------------------------------------------- side crews set-up
+
+const BOATS = [[8.2, "Single"], [10.4, "Double or pair"], [13.4, "Four or quad"], [19.9, "Eight"]], LANES = [10, 12.5, 13.5, 15], SIDES = "localhost:8766";
+function sidesSheet() {
+  let link = null, got = 0; const poll = setInterval(() => { const e = $("#side-s"); if (e) e.textContent = !cfg.sides ? "" : !canLink() ? "This page can't reach the side cameras. Open Proteus on the unit itself. Simulated row shows how it looks." : Date.now() - got < 3000 ? "Cameras connected" : "Looking for the side cameras"; }, 400);
+  sheet.addEventListener("close", () => { link?.close(); clearInterval(poll); render(); }, { once: true });
+  const pick = (k, list, now) => `<div class="chips">${list.map(([v, n]) => `<button class="chip" data-${k}="${v}" aria-pressed="${v === now}">${n}</button>`).join("")}</div>`;
+  const draw = () => {
+    openSheet("Side crews", `<div class="group"><button class="item" role="switch" aria-checked="${!!cfg.sides}" data-k="sides"><span><b>Watch the crews beside you</b><small>Adds the Crews page, and Hal tells you who's gaining</small></span><span class="sw"></span></button></div>
+      ${cfg.sides ? `<p id="side-s" style="font-weight:600;min-height:25px;margin-top:12px" aria-live="polite"></p><h2>Boats in your race</h2>${pick("boat", BOATS, cfg.boat)}<h2>Lane width</h2>${pick("lane", LANES.map(v => [v, `${v} m`]), cfg.lane)}` : ""}
+      <p class="mute" style="margin-top:12px"><b>Check your event's rules first.</b> Many races restrict cameras and electronics, and what a crew can be told. Use it in training if you aren't sure.</p><p class="mute" style="margin-top:12px"><b>Not proven on the water.</b> It has only been tested on photos and simulated races. It isn't a lookout, so it won't warn you about a crash.</p>`, "Done");
+    link?.close(); link = cfg.sides && canLink() ? new EyeLink(SIDES, () => { got = Date.now(); }) : null;
+  };
+  draw(); sheet.onclick = e => { const b = e.target.closest("[data-k=sides],[data-boat],[data-lane]"); if (!b) return; keep(b.dataset.k ? { sides: !cfg.sides } : b.dataset.boat ? { boat: +b.dataset.boat } : { lane: +b.dataset.lane }); draw(); };
+}
+
 // ---------------------------------------------------------------- live session
 
 const PREVIEW = window !== window.top;               // shown inside another page, where GPS and downloads are blocked
@@ -286,11 +303,12 @@ async function start(sim) {
   keepAwake();
   if (filming) filming = await filming;
   const src = sim ? new Simulator({ seed: Date.now() % 9999 }) : null, t0 = sim ? 0 : clock();
-  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, eye: sim || cfg.eye, ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind === "you" || (live?.sim && live.x !== 1)) return; const hazard = line.kind === "warn" || line.kind === "alarm"; if (hazard) V.beep(line.kind === "alarm"); speak(line.text, line.kind === "call" || line.kind === "answer"); });     // hazards beep even with Hal muted
+  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, sides: cfg.sides, boat: sim ? 8.2 : cfg.boat, lane: sim ? 12.5 : cfg.lane, eye: sim || cfg.eye, ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind === "you" || (live?.sim && live.x !== 1)) return; const hazard = line.kind === "warn" || line.kind === "alarm"; if (hazard) V.beep(line.kind === "alarm"); speak(line.text, line.kind === "call" || line.kind === "answer"); });     // hazards beep even with Hal muted
   if (sim && beach) { src.head = 60 * Math.PI / 180; src.steer = x => steer(s.nav, x); src.onYaw = (t, a) => s.nav.yaw(t, a, 90, 0); }
-  live = { s, sim: src, x: 1, page: 0, pages: [...(beach ? ["Course", "Map", "Numbers"] : ["Numbers", "Piece"]), ...(sim || cfg.eye ? ["Around"] : []), ...(filming ? ["Camera"] : []), "Stroke", "Hal"], last: performance.now(), saved: performance.now(), motion };
+  live = { s, sim: src, x: 1, page: 0, pages: [...(beach ? ["Course", "Map", "Numbers"] : ["Numbers", "Piece"]), ...(sim || cfg.eye ? ["Around"] : []), ...(cfg.sides ? ["Crews"] : []), ...(filming ? ["Camera"] : []), "Stroke", "Hal"], last: performance.now(), saved: performance.now(), motion };
   if (!sim && fresh()) s.fix({ ...gps.fix, t: gps.fix.t });
   if (sim) live.river = new River(); else if (cfg.eye && canLink()) live.link = new EyeLink(cfg.eyeHost, m => { if (live && !live.sim) live.s.ahead(clock(), m); });
+  if (cfg.sides) { if (sim) live.race = new Race(Date.now() % 9999); else if (canLink()) live.sideLink = new EyeLink(SIDES, m => { if (live && !live.sim) live.s.beside(clock(), m); }); }
   drawLive(); box.hidden = false; if (s.look) requestAnimationFrame(paintAround);
   if (filming) {
     cam.onframe = (r, t) => { if (!live || live.sim) return; live.s.pose((performance.timeOrigin + t) / 1000, r); watchView(live.s, r); };
@@ -321,7 +339,7 @@ function plan(t) {
 
 function loop() {
   const now = performance.now(), dt = Math.min((now - live.last) / 1000, 0.5), s = live.s; live.last = now;
-  if (live.sim) { for (let left = dt * live.x; left > 1e-6; left -= 0.1) { live.sim.run(Math.min(left, 0.1), plan, (...a) => s.imu(...a), f => s.fix(f)); const m = live.river.run(Math.min(left, 0.1), live.sim.v); if (m) s.ahead(live.sim.t, m); s.tick(live.sim.t); } }
+  if (live.sim) { for (let left = dt * live.x; left > 1e-6; left -= 0.1) { live.sim.run(Math.min(left, 0.1), plan, (...a) => s.imu(...a), f => s.fix(f)); const m = live.river.run(Math.min(left, 0.1), live.sim.v); if (m) s.ahead(live.sim.t, m); for (const b of live.race?.run(Math.min(left, 0.1)) ?? []) s.beside(live.sim.t, b); s.tick(live.sim.t); } }
   else { s.tick(clock()); if (now - live.saved > 15000 && s.strokes.length > 5) { live.saved = now; S.saveLive(s.record()).catch(() => {}); } }
   if (s.pieces.phase !== live.phase) { if (live.phase !== undefined && s.pieces.phase === "pending") goPage("Piece"); live.phase = s.pieces.phase; }
   paint();
@@ -339,7 +357,7 @@ function drawLive() {
       <div class="page p4" id="l-hal"></div></div><div class="cue idle" id="l-cue"></div></div>
     <div class="keys" id="l-keys"></div>`;
   box.insertAdjacentHTML("beforeend", '<div class="alarm" id="l-alarm" hidden></div>'); $("#lcd", box).insertAdjacentHTML("beforeend", '<button class="hazard" data-a="around" id="l-haz" hidden></button>');
-  const all = { Numbers: ".p1", Piece: ".p2", Stroke: ".p3", Hal: ".p4" }, holder = $(".pages", box), extra = { Course: '<div class="page p5" id="l-course"></div>', Map: '<div class="page p6"><div id="l-map"></div></div>', Around: '<div class="page p8"><canvas id="l-scene" role="img" aria-label="The boat from behind, with what the bow eye can see. Tap to look from above"></canvas><p class="mute" id="l-eye"></p></div>', Camera: '<div class="page p7"><canvas id="l-cam"></canvas><div class="three" id="l-body"></div></div>' };
+  const all = { Numbers: ".p1", Piece: ".p2", Stroke: ".p3", Hal: ".p4" }, holder = $(".pages", box), extra = { Course: '<div class="page p5" id="l-course"></div>', Map: '<div class="page p6"><div id="l-map"></div></div>', Around: '<div class="page p8"><canvas id="l-scene" role="img" aria-label="The boat from behind, with what the bow eye can see. Tap to look from above"></canvas><p class="mute" id="l-eye"></p></div>', Crews: '<div class="page p9"><svg id="l-lanes" viewBox="0 0 300 200" role="img" aria-label="Your boat between the crews either side. Up is ahead"></svg><div class="two" id="l-crews"></div></div>', Camera: '<div class="page p7"><canvas id="l-cam"></canvas><div class="three" id="l-body"></div></div>' };
   for (const [k, q] of Object.entries(all)) if (!live.pages.includes(k)) $(q, box).remove();
   live.pages.forEach(p => { if (extra[p]) holder.insertAdjacentHTML("beforeend", extra[p]); else holder.append($(all[p], box)); });
   if (live.pages.includes("Map")) live.chart = new Chart($("#l-map", box), { fixed: true });
@@ -360,7 +378,7 @@ function paint() {
   const off = s.split && Number.isFinite(split) ? split - s.split : null, bar = $("#l-bar", box); bar.hidden = !s.split;
   put("#l-dev", s.split ? `${off === null ? "" : `${off > 0 ? "+" : "−"}${Math.abs(off).toFixed(1)}  `}target ${fmtSplit(s.split).slice(0, -2)}` : ""); put("#l-rt", s.rate ? `target ${s.rate}` : "");
   if (off !== null) { const w = Math.min(Math.abs(off), 8) / 8 * 50, i = bar.firstElementChild; i.style.cssText = `width:${w}%;left:${off > 0 ? 50 - w : 50}%`; bar.classList.toggle("bad", off > 2); } else bar.firstElementChild.style.width = 0;
-  paintCourse(s); paintCamera(s); paintHazard(s);
+  paintCourse(s); paintCamera(s); paintCrews(s); paintHazard(s);
   $$("[data-f]", box).forEach((b, i) => { const [, fn, u] = FIELDS[cfg.fields[i]], v = $(".val", b), t = String(fn(s)); if (v.dataset.t !== t) { v.dataset.t = t; v.innerHTML = `${esc(t)}${u ? ` <span style="font-size:.5em;letter-spacing:0;font-weight:700">${u}</span>` : ""}`; } });
   if (live.curveN !== s.strokes.length && s.curves.length) {
     live.curveN = s.strokes.length; const c = s.curves.at(-1), avg = c.map((_, i) => H.mean(s.curves.map(x => x[i]))), lo = Math.min(...c, ...avg) - .3, hi = Math.max(...c, ...avg) + .3, z = 60 + lo / (hi - lo) * 60, p = curvePath(c, lo, hi);
@@ -407,6 +425,14 @@ function paintCamera(s) {
   if (live.bodyH !== h) { live.bodyH = h; $("#l-body", box).innerHTML = h; }
 }
 
+/** The boats either side, seen from above with the course running up the page. The rower's left is bow side. */
+function paintCrews(s) {
+  if (!s.crews || live.pages[live.page] !== "Crews") return; const st = s.crews.state, two = cfg.cox ? s.crews.both : [...s.crews.both].reverse(), L = s.crews.bow.length, y = g => 100 - Math.max(-2.2, Math.min(2.2, g / L)) * 36;
+  const boat = (x, g, c, o) => `<path d="M${x} ${y(g) - 18}q6 9 6 18t-6 18q-6-9-6-18t6-18z" fill="${c}" opacity="${o}"/>`, lane = x => `<path d="M${x} 6V194" stroke="var(--line)" stroke-width="2" stroke-dasharray="2 8" stroke-linecap="round"/>`;
+  $("#l-lanes", box).innerHTML = lane(100) + lane(200) + `<path d="M12 100H288" stroke="var(--line)" stroke-width="2"/>` + boat(150, 0, "var(--red)", 1) + two.map((c, i) => Number.isFinite(c.gap) && st === "live" ? boat(i ? 250 : 50, c.gap, "var(--ink)", c.certain ? 1 : .35) : "").join("");
+  const say = c => st !== "live" ? ["–", st === "off" ? "Looking for the cameras" : "Can't see"] : !c.where || !Number.isFinite(c.gap) ? ["–", "No crew seen"] : [c.where === "level" ? "Level" : (Math.abs(c.gap) / L).toFixed(1), [c.where === "level" ? "" : `lengths ${c.where}`, tail(c)].filter(Boolean).join(", ") || "Watching"];
+  $("#l-crews", box).innerHTML = two.map(c => { const [a, b] = say(c); return `<div class="${c.move === "gain" && c.where !== "ahead" ? "hot" : ""}"><span class="lab">${c.side === "bow" ? "Bow side" : "Stroke side"}</span><span class="val">${a}</span><span class="mute">${b}</span></div>`; }).join("");
+}
 /** The warning strip, over every page. */
 function paintHazard(s) {
   if (!s.look) return; const t = s.look.worst, el = $("#l-haz", box), side = t && sideOf(t), h = !t ? "" : `<b>${KINDS[t.k].name} ${Math.round(t.range)} m</b><span>${t.level === 2 ? "Hold it up! Look round" : `Look round${side ? `, ${side} side, your ${(side === "stroke") !== !!cfg.cox ? "right" : "left"}` : ""}`}</span>`;
@@ -467,7 +493,7 @@ function talk() {
 }
 
 async function finish() {
-  const s = live.s; clearInterval(live.timer); V.hush(); live.chart?.stop(); live.link?.close(); cam.onframe = null; try { wake?.release(); } catch { /* gone */ }
+  const s = live.s; clearInterval(live.timer); V.hush(); live.chart?.stop(); live.link?.close(); live.sideLink?.close(); cam.onframe = null; try { wake?.release(); } catch { /* gone */ }
   const r = s.record(); live = null; if (s.film) r.film = !!await cam.endFilm(); cam.off(); box.hidden = true; box.innerHTML = ""; S.clearLive().catch(() => {});
   if (r.strokes.length < 3 && r.dist < 50) { S.removeFilm(r.id).catch(() => {}); toast("Too short to save."); return render(); }
   try { await S.saveSession(r); } catch { toast("This phone's storage is full, so the session couldn't be saved. Export it now."); }

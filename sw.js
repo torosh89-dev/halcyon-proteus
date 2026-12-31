@@ -1,6 +1,6 @@
 // Works with no signal: everything is cached on first open. Run `npm run build` after changing any file.
 const V = "proteus-7cac8bd7d5";
-const FILES = ["./", "index.html", "app.css", "manifest.webmanifest", "js/app.js", "js/session.js", "js/signal.js", "js/hal.js", "js/store.js", "js/voice.js", "js/script.js", "js/art.js", "js/play.js", "js/intro.js", "js/course.js", "js/body.js", "js/map.js", "js/camera.js", "js/ahead.js", "js/link.js", "js/scene.js", "media/intro.mp4", "media/paper.webp", "media/fredoka.woff2", "media/figures.woff2", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
+const FILES = ["./", "index.html", "app.css", "manifest.webmanifest", "js/app.js", "js/session.js", "js/signal.js", "js/hal.js", "js/store.js", "js/voice.js", "js/script.js", "js/art.js", "js/play.js", "js/intro.js", "js/course.js", "js/body.js", "js/map.js", "js/camera.js", "js/ahead.js", "js/sides.js", "js/sides-model.js", "js/sides-errors.js", "js/link.js", "js/scene.js", "media/intro.mp4", "media/paper.webp", "media/fredoka.woff2", "media/figures.woff2", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("proteus-") && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {

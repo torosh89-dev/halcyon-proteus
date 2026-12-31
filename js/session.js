@@ -4,6 +4,7 @@ import * as H from "./hal.js";
 import { Navigator } from "./course.js";
 import { readStroke } from "./body.js";
 import { Lookout } from "./ahead.js";
+import { Crews } from "./sides.js";
 
 export const amountText = (kind, n) => kind === "distance" ? `${n.toLocaleString("en-GB")} m` : kind === "time" ? (n % 60 ? H.fmtTime(n) : `${n / 60} min`) : `${n} strokes`;
 const amountSaid = (kind, n) => kind === "distance" ? `${n} metre` : kind === "time" ? (n % 60 ? H.sayTime(n) : `${n / 60} minute`) : `${n} stroke`;
@@ -76,7 +77,7 @@ export class Session {
     this.deep = []; this.speakingUntil = 0; this.later = []; this.onTalk = onTalk;
     this.wave = []; this.curves = []; this.shown = 0; this.lastStrokeT = -1e9; this.lastCatchSeen = null; this.lastCall = 0;
     this.nav = this.cfg.course?.buoys?.length ? new Navigator(this.cfg.course, { turnAt: this.cfg.turnAt, cox: this.cfg.cox }) : null; this.frames = [];
-    this.look = this.cfg.eye ? new Lookout() : null;
+    this.look = this.cfg.eye ? new Lookout() : null; this.crews = this.cfg.sides ? new Crews({ length: this.cfg.boat, lane: this.cfg.lane }) : null;
   }
   get paused() { return this.pausedAt !== null; }
   get elapsed() { return (this.pausedAt ?? this.now) - this.t0 - this.pausedFor; }
@@ -109,6 +110,13 @@ export class Session {
   fix(f) { this.gps.update(f, !this.paused); this.nav?.fix(f); }
   /** One message from the bow eye. */
   ahead(t, msg) { this.look?.hear(t, msg); }
+  /** One message from a side camera. */
+  beside(t, msg) { this.crews?.hear(t, msg); }
+  /** Where the next crews are. Waits its turn: hazards, buoys, count-ins and whatever Hal is already saying come first. */
+  watchCrews(t) {
+    if (!this.crews) return; const free = t > this.speakingUntil + 0.5 && !this.look?.worst && this.pieces.phase !== "pending" && !this.resting && !(this.nav && !this.nav.done && this.nav.view?.dist < 60);
+    const c = this.crews.tick(t, free); if (c) this.say(c.text, "call");
+  }
   /** Warnings come even while paused, and cut across everything else Hal is saying. */
   watch(t) {
     if (!this.look) return; const w = this.look.tick(t, this.speed); if (!w) return;
@@ -148,6 +156,7 @@ export class Session {
     const { call, result } = this.pieces.tick(this.state);
     if (call) this.say(call, "call");
     if (result) this.pieceDone(result);
+    this.watchCrews(t);
     this.later = this.later.filter(l => { if (l.at > t) return true; this.emit(l.text, l.kind); return false; });
     if (this.resting && !this.pieces.active && t >= this.speakingUntil + 0.4) {
       if (this.deep.length) this.emit(this.deep.shift(), "explain");
@@ -199,6 +208,7 @@ export class Session {
       case "less": this.cues.level = "quiet"; say("Okay, fewer cues."); break;
       case "more": this.cues.level = "chatty"; say("Okay, more coaching."); break;
       case "q_mark": { const n = this.nav; say(!n ? "No course marked yet." : !n.view?.dist ? "GPS is weak. Trust your eyes." : `${n.metres(n.view.dist)} ${n.spoken(n.view.rel)}`.trim()); break; }
+      case "q_crews": say(this.crews ? this.crews.report() : "The side cameras are off."); break;
       case "mark": return { course: this.mark(it.what) };
       case "again": if (this.nav) { this.nav.reset(); say("Course ready. Go when you're ready."); } else say("No course marked yet."); break;
       case "mute": return { mute: true };

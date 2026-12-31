@@ -1,0 +1,14 @@
+[Unit]
+Description=Halcyon Proteus side crews
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/sidecrews
+ExecStart=/usr/bin/python3 /home/pi/sidecrews/sidecrews.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -170,6 +170,7 @@ th:first-child,td:first-child{text-align:left}td.best{font-weight:700;text-decor
 .big{font-size:30px;font-weight:600;line-height:1.15}.p5.wait{align-content:space-evenly;grid-template-rows:none}
 .p6{padding-inline:0}.p6>div{height:100%}
 .p7{grid-template-rows:minmax(0,1fr) auto;gap:8px}.p7 canvas,.see canvas{width:100%;height:100%;display:block}.p7 .val{font-size:min(12cqw,8cqh)}.p7 .three p{grid-column:1/-1}
+.p9{grid-template-rows:minmax(0,1fr) auto;gap:8px}.p9 svg{width:100%;height:100%}.p9 .two{grid-template-columns:1fr 1fr}.p9 .two>div{display:grid;gap:2px;align-content:start}.p9 .val{font-size:min(14cqw,9.5cqh);line-height:1.1}.p9 .hot .val,.p9 .hot .mute{color:var(--red)}
 .alarm{position:absolute;inset:0;z-index:1;display:grid;place-content:center;justify-items:center;text-align:center;color:#fff;font-weight:700;line-height:.9;pointer-events:none;font-family:var(--num)}
 .alarm.count{background:#c56200;font-size:min(78cqw,58cqh)}
 .alarm.turn{background:#c40d0d;font-size:min(34cqw,40cqh);animation:turn .8s steps(1) 3}@keyframes turn{0%{background:#c40d0d}55%{background:#5c0000}}

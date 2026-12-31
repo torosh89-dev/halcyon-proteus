@@ -33,6 +33,7 @@ const RULES = [
   [`your recovery is ${X} times your drive at rate ${N}\\.`, x => [`your recovery is ${x} times your drive.`]],
   [`you're at rate ${N}, moving ${X} metres a stroke\\.`, (n, x) => [`you're at rate ${n},`, `moving about ${half(x)} metres a stroke.`]],
   [`the rate held at ${N}, but each stroke went ${X} metres less far\\.`, (n, x) => [`the rate held at ${n},`, `but each stroke went ${x} metres less far.`]],
+  [`(bow|stroke) side crew, (.+? (?:ahead of|behind) you|level with you)(?:, (.+))?\\.`, (s, at, m) => [`${s} side crew,`, `${at}${m ? "," : "."}`, ...(m ? [`${m}.`] : [])]],
   ["as you tired you rushed the slide more: .*", () => ["as you tired you rushed the slide more."]],
 ].map(([re, f]) => [new RegExp(`^${re}$`), f]);
 
@@ -54,6 +55,8 @@ const FIXED = [
   "I don't know that one yet. I've saved it to your session notes.", "I don't know that one.", "Try the catch, the slide, rate, breathing or boat check.",
   "I can see you.", "I can't see you.", "Check the camera.", "Go when you're ready.", "Three.", "Turn.", "to the buoy.", "to the finish.", "Straight at it.", "Next buoy.", "Now for the finish.", "Finished.", "Buoy marked.", "Finish marked.", "Course ready.", "No course marked yet.", "GPS is weak.", "Trust your eyes.", "It's behind you.",
   ...["stroke", "bow"].flatMap(s => [`Keep going, a touch to ${s} side.`, `Keep going, turn more to ${s} side.`, `Turn back to ${s} side.`, `The next turn is to ${s} side.`]),
+  ...["bow", "stroke"].map(s => `${s} side crew,`), ...["level with you", ...["a quarter length", "half a length", "three quarters of a length", "one length", "a length and a half", "two lengths", "more than two lengths"].flatMap(a => [`${a} ahead of you`, `${a} behind you`])].flatMap(a => [`${a},`, `${a}.`]),
+  "Pulling away.", "Holding.", "You're closing on them.", "Moving ahead.", "Slipping back.", "Gaining on you.", "Dropping back.", "I can't see the side crews.", "I can't see a crew beside us.", "The side cameras are off.",
   "Legs first.", "Hold the body.", "Push the legs, keep the angle.", "Body stays forward till the legs are down.", "Longer at the catch.", "Come right up the slide.", "Shins vertical, then drive.", "Long arms off the catch.", "Hang off straight arms.", "Arms wait for the legs.",
   "Sit tall.", "Centre over the keel.", "Stay central, both hips even.", "Level in the boat.", "Less layback.", "Stop at eleven o'clock.", "Firm core at the finish.", "Swing back to the finish.", "Use the body.", "Finish the swing.",
   "Your legs-then-body sequence is good.", "Your arms are waiting for the legs nicely.", "You finish sitting upright.", "Aim for 15 to 25.", "Aim for at least 30.", "Aim for about 60.",

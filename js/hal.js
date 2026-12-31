@@ -221,6 +221,7 @@ export function parseSplit(t) {
 const NUM = `((?:(?:\\d[\\d,.]*|\\b(?:${Object.keys(U).join("|")}|hundred|thousand|and)\\b)[\\s-]*)+)`;
 const FOCUS = { catch: "catch", reach: "catch", drive: "drive", legs: "drive", sequence: "drive", finish: "finish", layback: "finish", rhythm: "rhythm", ratio: "rhythm", slide: "rhythm", recovery: "rhythm", posture: "posture", balance: "posture" };
 const PATTERNS = [
+  [/\b(where|how)('?s|'?re| is| are)? (the )?(other |side |next )?(crews?|boats|they)\b|\bam i (winning|losing|ahead|behind|leading|trailing)\b|\b(anyone|anybody|they|crew|who'?s|who is) (is |are )?(gaining|catching|closing|leading|ahead|behind)\b/, "q_crews"],
   [/\b(restart|reset|go again on) (the )?(course|race|sprint)\b|\bgo again\b/, "again"],
   [/^(why|tell me more|more|explain( that| it)?|go on|what do you mean|how come)$|\b(tell me more|explain (that|it|why))\b/, "explain"],
   [/\bdrills?\b/, "drill"],
