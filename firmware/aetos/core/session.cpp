@@ -88,8 +88,9 @@ void Session::stroke(const Stroke& e) {
   const Rec r{(int)strokes.size() + 1, e.t, e.t - t0 - pausedFor, e.rate, splitOf(v), shown, v * e.period, e.drive, e.recovery, e.ratio, e.peak, e.check};
   strokes.push_back(r); lastStrokeT = e.t; if (onStroke) onStroke(r);
   findings = evaluate({tail(20), rate, split, pieces.active(), focus});
+  if (pieces.active() || (nav && nav->running())) deep.clear();       // no long explanations in a race
   const bool busy = now < speakingUntil;
-  if (!deep.empty() && !resting()) { if (r.n % 2 == 0 && !busy && !pieces.active()) { const string s = deep.front(); deep.pop_front(); say(s, Say::Explain, e.drive); } return; }
+  if (!deep.empty()) { if (!resting() && r.n % 2 == 0 && !busy && !pieces.active()) { const string s = deep.front(); deep.pop_front(); say(s, Say::Explain, e.drive); } return; }
   if (busy || pieces.phase == Pieces::Phase::Pending || (nav && !nav->done && (nav->count < 4 || (nav->view && nav->view->dist < 60)))) return;      // near a buoy, only the course talks
   if (auto c = cues.onStroke(e.t, r.n, findings)) return say(c->text, c->praise ? Say::Praise : Say::Cue, e.drive);
   if (cfg.callEvery && !nav && !pieces.active() && r.n - lastCall >= cfg.callEvery && std::isfinite(r.split)) { lastCall = r.n; say(numbers(), Say::Call, e.drive); }
@@ -120,8 +121,9 @@ void Session::tick(double t) {
   }
   auto p = pieces.tick(state()); if (!p.call.empty()) say(p.call, Say::Call); if (p.result) pieceDone(*p.result);
   watchHeart();
-  std::vector<Later> due, wait; for (auto& l : later) (l.at > t ? wait : due).push_back(l);
-  later = std::move(wait); for (auto& l : due) emit(l.text, l.kind);
+  std::vector<Later> all = std::move(later), wait; later.clear();
+  for (auto& l : all) { if (l.at > t || (l.kind == Say::Explain && t < speakingUntil)) wait.push_back(l); else if (t >= speakingUntil) emit(l.text, l.kind); }      // a cue waiting for the recovery is dropped if something else has come up
+  later.insert(later.begin(), wait.begin(), wait.end());
   if (resting() && !pieces.active() && t >= speakingUntil + 0.4) {
     if (!deep.empty()) { const string s = deep.front(); deep.pop_front(); emit(s, Say::Explain); }
     else if (cfg.autoExplain && strokes.size() > 20 && pieces.phase == Pieces::Phase::Idle)

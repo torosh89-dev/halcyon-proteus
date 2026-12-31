@@ -62,6 +62,16 @@ He makes each call as the boat gets there. In a beach sprint the plan waits for 
 
 **Race voice** in Settings is a slider with five steps: Robotic, Calm, Normal, Fired up and Real cox. A real cox counts calls in on the strokes ("In two, we settle! One!"), counts a power ten out loud and talks in the gaps, more often towards the finish. You can also say "be more like a cox" or "less emotion". The change is in his words, pace and loudness: the voice model can't act.
 
+## The debrief, and what Hal remembers
+
+When you finish a row, Hal asks how it felt. Say it, type it or tap one: "I struggled to get the rate up or stay on the legs as the race progressed". He checks it against that row's numbers, asks when it started if you didn't say, and remembers it on this phone. With "Hey Hal" on you can also say "Hey Hal, debrief" on the water once the race is over.
+
+- **In your next race** he says what he's watching for, then speaks up when it starts to happen. Rate, split, slide and rhythm come from the phone's own sensors. Body faults, such as opening early, bent arms or a short catch, need the camera, side-on to you. Without it he reminds you at the point where you said it goes.
+- **In training** he starts with a drill for it, gives another when you paddle easy, and has more if you ask: "give me a drill".
+- **Next time** he asks if it's any better. Tell him it went well twice and he stops reminding you. "What are we working on?" reads the list, and "forget the legs" removes one. The list is also on the Hal tab.
+
+The camera is your phone's. A Proteus unit's camera can use the same path (`Session.pose()`), but there is no unit to connect yet. Turn the question off under Settings, "Debrief after a row".
+
 ## Hal's voice
 
 Hal speaks with recorded phrases made by the free Kokoro voice model (`bm_fable`, Apache 2.0). They download once, on the first open, and then work with no signal. Settings > Hal shows the progress. Until they are saved, or for a line with no recording, the phone's own voice speaks.
@@ -91,6 +101,7 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 | `js/script.js` | Splits Hal's lines into phrases, and lists every phrase to record |
 | `js/voice.js`, `voice/` | Plays the recordings, joined up |
 | `js/plan.js`, `js/mood.js` | Race plans, and the five race voices |
+| `js/debrief.js` | The debrief: what the rower meant, what Hal remembers, his reminders and drills |
 | `js/hear.js`, `js/ear.js`, `ear/` | "Hey Hal": what counts as his name, and the microphone |
 | `js/session.js` | One outing: pieces, laps, splits, Hal's answers |
 | `js/store.js` | Saved sessions, TCX/CSV export, unit import |

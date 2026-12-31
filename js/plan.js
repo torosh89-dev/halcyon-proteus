@@ -34,7 +34,7 @@ const UNIT = "(metres?|meters?|m|k|minutes?|mins?|seconds?|secs?|strokes?)", U1 
 /** Numbers as crews say them: "two fifty" is 250. */
 function num(s) { s = s.trim().replace(/-/g, " ").replace(/^(?:a|and) (?=\d)|(?: and)+$/g, ""); const m = s.match(new RegExp(`^${U1} (${T1}(?: ${U1})?)$`)); return m ? toNumber(m[1]) * 100 + toNumber(m[2]) : toNumber(s); }
 const measure = (s, u) => { const n = num(s); if (n === null) return null; u = u ?? ""; return u === "k" ? { n: n * 1000, unit: "m" } : /^min/.test(u) ? { n: n * 60, unit: "s" } : /^sec/.test(u) ? { n, unit: "s" } : /^str/.test(u) ? { n, unit: "st" } : u || n >= 50 ? { n, unit: "m" } : null; };
-function place(t) {
+export function place(t) {
   let m;
   const get = (re, at) => { m = t.match(re); const v = m && measure(m[1], m[2]); return v && v.n > 0 ? { at, ...v } : null; };
   if (/\b(last|final) minute\b/.test(t)) return { at: "finish", n: 60, unit: "s" };
@@ -47,7 +47,7 @@ function place(t) {
   return /\b(finish|end|line)\b/.test(t) ? { at: "finish", n: 300, unit: "m", auto: 0.3 } : null;
 }
 const actIn = t => Object.keys(ACTS).find(k => ACTS[k].re.test(t));
-const tidy = t => t.toLowerCase().replace(/[’]/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1").trim().replace(/[?.!]+$/, "").replace(/(\d)\s*(m|k)\b/g, "$1 $2").replace(/\bin to\b/g, "into").replace(/\s+/g, " ");
+export const tidy = t => t.toLowerCase().replace(/[’]/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1").trim().replace(/[?.!]+$/, "").replace(/(\d)\s*(m|k)\b/g, "$1 $2").replace(/\bin to\b/g, "into").replace(/\s+/g, " ");
 /** One thing to do, and where. Returns {act, ...} with no "at" if the rower didn't say where. */
 function clause(t) {
   let act = actIn(t), rate, count, rest = t; const r = t.match(/\b(?:rate|rating)(?: of| to| at)? (\d\d\b|(?:twenty|thirty|forty)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine)\b(?! hundred| thousand))?|(?:four|fif|six|seven|eigh|nine)teen)/);

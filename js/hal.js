@@ -110,7 +110,8 @@ export class CueEngine {
   gap(t, n, k = 1) { const [s, m] = CHAT[this.level]; return t - this.lastT >= s * k && n - this.lastN >= m * k; }
   emit(t, n, text, kind, key) { this.lastT = t; this.lastN = n; return { text, kind, key }; }
   note(t, n) { const [s, m] = CHAT[this.level]; this.lastT = Math.max(this.lastT, t - s / 2); this.lastN = Math.max(this.lastN, n - (m >> 1)); }
-  onStroke(t, n, findings) {
+  /** hush: keys someone else has just dealt with, so there's no cue for them now. */
+  onStroke(t, n, findings, hush = () => false) {
     const active = new Set(findings.map(f => f.key));
     for (const f of findings) this.state[f.key] ??= { streak: 0, gone: 0, spoke: -1e9, times: 0, praised: true };
     for (const [k, s] of Object.entries(this.state)) active.has(k) ? (s.streak++, s.gone = 0) : (s.streak = 0, s.gone++);
@@ -119,7 +120,7 @@ export class CueEngine {
       if (this.gap(t, n, 0.5)) return this.emit(t, n, PRAISE[this.pi++ % PRAISE.length], "praise", k);
     }
     if (!this.gap(t, n)) return null;
-    const cand = findings.filter(f => this.state[f.key].streak >= 3 && t - this.state[f.key].spoke >= 45);
+    const cand = findings.filter(f => this.state[f.key].streak >= 3 && t - this.state[f.key].spoke >= 45 && !hush(f.key));
     if (!cand.length) return null;
     const cur = cand.find(f => f.key === this.on), f = cur && cand[0].priority - cur.priority < 20 ? cur : cand[0], s = this.state[f.key];
     s.spoke = t; s.praised = f.area === "rate" || f.area === "split"; this.on = f.key;
@@ -180,7 +181,7 @@ export function debrief(strokes) {
   for (let i = 8; i <= strokes.length; i += 4) for (const f of evaluate({ strokes: strokes.slice(Math.max(0, i - 20), i) })) { (tally[f.key] ??= { n: 0, f }).n++; tally[f.key].f = f; }
   const windows = Math.max(1, Math.floor((strokes.length - 4) / 4));
   const work = Object.values(tally).filter(x => x.n / windows > 0.2).sort((a, b) => b.n * b.f.priority - a.n * a.f.priority).slice(0, 2)
-    .map(({ n, f }) => ({ title: cap(TOPICS[f.key].title), share: n / windows, evidence: f.detail, why: TOPICS[f.key].why.join(" "), fix: TOPICS[f.key].fix, drill: TOPICS[f.key].drill }));
+    .map(({ n, f }) => ({ key: f.key, title: cap(TOPICS[f.key].title), share: n / windows, evidence: f.detail, why: TOPICS[f.key].why.join(" "), fix: TOPICS[f.key].fix, drill: TOPICS[f.key].drill }));
   return { good: strokes.length >= 20 ? positives(strokes) : [], work };
 }
 

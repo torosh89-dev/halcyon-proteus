@@ -42,7 +42,7 @@ class Navigator {
   struct View { double dist = kNaN, rel = kNaN, arrow = kNaN, time = 0, heading = kNaN; Pt p{0, 0}; std::string advice; };
   std::optional<View> view;                             // empty while GPS is lost
   Flash flash = Flash::None; int flashN = 0; Side flashSide = Side::None;
-  bool done = false; int count = 4, i = 0;
+  bool done = false; int count = 4, i = 0; bool running() const { return !done && t0 && view && view->dist > 0; }
   std::vector<Run> runs;
   Course course; bool cox;
 

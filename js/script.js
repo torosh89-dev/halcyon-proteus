@@ -1,7 +1,7 @@
 // Hal's recording script: turns any line he says into recorded phrases, one number each, and lists every phrase to record.
 // The screen always shows the exact line; the voice may round (1,287 metres is spoken as 1,290).
 import { TOPICS, PRAISE, DRIVE, saySplit } from "./hal.js";
-import { PLAN_LINES } from "./plan.js"; import { MOOD_LINES } from "./mood.js";
+import { PLAN_LINES } from "./plan.js"; import { MOOD_LINES } from "./mood.js"; import { DEBRIEF_LINES } from "./debrief.js";
 
 const S = "((?:one|two|three|four|five) (?:flat|oh [a-z]+|\\d\\d))", D = "([\\d,]+)", T = "(?:(\\d+) minutes?)? ?(?:(\\d+)(?: seconds)?)?", N = "(\\d+)", X = "([\\d.]+)";
 const mins = n => `${n} minute${n === 1 ? "" : "s"}`, half = x => (Math.round(x * 2) / 2).toFixed(1).replace(".0", ""), secs = t => { const [m, s] = t.split(":"); return saySplit(m * 60 + +s); };
@@ -16,6 +16,7 @@ function time(m, s, end = ".") {
   return s && m < 20 ? [`${mins(m)},`, `${s}${end}`] : [`${mins(m)}${end}`];
 }
 const RULES = [
+  [`rate ${N} early on, ${N} by the end\\.`, (a, b) => [`rate ${a} early on,`, `${b} by the end.`]],
   [`${S}, rate ${N}\\.`, (s, n) => [`${s},`, `rate ${n}.`]],
   [`${S}, ${N} off target\\.`, (s, n) => [`${s},`, `${n} off target.`]],
   [`you're on ${S}, right on target\\.`, s => [`you're on ${s},`, "right on target."]],
@@ -86,7 +87,7 @@ export function catalogue() {
 }
 
 /** The race plan and race moods. Kept in their own file, voice/race.bin, so adding them didn't mean downloading everything again. */
-export const raceCatalogue = () => { const old = new Set(catalogue()); return [...new Set([...PLAN_LINES, ...Object.values(MOOD_LINES).flat()].flatMap(phrases))].filter(p => !old.has(p)); };
+export const raceCatalogue = () => { const old = new Set(catalogue()); return [...new Set([...[...PLAN_LINES, ...Object.values(MOOD_LINES).flat(), ...DEBRIEF_LINES].flatMap(phrases), ...span(16, 46, n => `rate ${n} early on,`), ...span(16, 46, n => `${n} by the end.`)])].filter(p => !old.has(p)); };
 const only = (a, b) => { const o = new Set([...b, ...PLAN_LINES].flatMap(phrases)); return new Set(a.flatMap(phrases).filter(p => !o.has(p))); }; let feel;
 
 const ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" "), TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
@@ -94,7 +95,7 @@ const words = n => n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 
 // Phrases the voice blurs when read as written: a lone "four" comes out as "sore".
 const CLEARER = { "4.": "And four.", "4,": "And four.", "4!": "And four.", "6!": "Six,", "hold the split.": "Hold the split" };
 /** How fast to read it: calm lines slower, fired-up ones quicker. */
-export const pace = p => { if (/^(4[.,!]|6!|length now[.!]|power 5!|catch!|up, up, up!)$/.test(p)) return 0.85; if (/^(length!|dig in!)$/.test(p)) return 1;        // short words that aren't clear any faster
+export const pace = p => { if (/^(4[.,!]|6!|length now[.!]|power 5!|catch!|up, up, up!)$/.test(p)) return 0.85; if (/^(length!|dig in!)$/.test(p)) return 1; if (/debrief\b|^you asked me to/.test(p)) return 0.95;        // short words that aren't clear any faster
    feel ??= { calm: only(MOOD_LINES.calm, MOOD_LINES.plain), fired: only([...MOOD_LINES.fired, ...MOOD_LINES.cox], [...MOOD_LINES.plain, ...MOOD_LINES.calm]) }; return clip0.has(p) ? 1 : feel.fired.has(p) ? 1.12 : feel.calm.has(p) ? 0.92 : 1; };
 const clip0 = new Set(catalogue());
 /** What the voice model is asked to read. */

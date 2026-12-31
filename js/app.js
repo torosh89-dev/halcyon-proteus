@@ -9,10 +9,10 @@ import "./play.js";
 import { playIntro, skipIntro } from "./intro.js";
 import { Chart } from "./map.js";
 import { camera as cam } from "./camera.js";
-import { ear } from "./ear.js"; import { RacePlan, shown as planLine } from "./plan.js"; import { STYLES, heat, inMood, styleOf } from "./mood.js";
+import { ear } from "./ear.js"; import { RacePlan, shown as planLine } from "./plan.js"; import { STYLES, heat, inMood, styleOf } from "./mood.js"; import * as D from "./debrief.js";
 import { inOrder, demoCourse, steer, unproject } from "./course.js";
 
-const { settings: cfg, keep } = S, { fmtSplit, fmtTime } = H;
+const { settings: cfg, keep } = S, { fmtSplit, fmtTime } = H; cfg.notes = D.tidyNotes(cfg.notes);
 const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const km = m => m >= 10000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m).toLocaleString("en-GB")} m`;
@@ -74,9 +74,9 @@ ear.onchange = () => { const mic = ear.state === "on" || ear.state === "loading"
 ear.deaf = () => ear.awake && V.talking();                    // so he doesn't take his own question for your answer
 /** Send what the microphone hears to fn until let go of. Uses "Hey Hal" listening if it's on, else the phone's own recogniser. */
 let heard = null, sharing = false;
-const hearing = { wake() { if (!live?.s.atBuoy) V.hush(); heard?.state("on"); }, ask() { heard?.ask?.(); }, words(t) { if (t) heard?.state("hearing", t); }, text(t) { heard?.text(t); }, sleep() { heard?.state("ended"); } }; ear.on = hearing;
+const hearing = { wake() { if (!live?.s.atBuoy) V.hush(); heard?.state("on"); }, ask() { heard?.ask?.(); }, words(t) { if (t) heard?.state("hearing", t); }, text(t) { heard?.text(t); }, sleep() { if (live) ear.debrief(false); heard?.state("ended"); } }; ear.on = hearing;
 const Rec = window.SpeechRecognition ?? window.webkitSpeechRecognition; let rec = null;
-function stopListening() { try { rec?.abort(); } catch { /* already stopped */ } if (rec) V.audioMode("playback"); rec = null; if (ear.listening && !live?.s.plan.asking) ear.close(); }
+function stopListening() { try { rec?.abort(); } catch { /* already stopped */ } if (rec) V.audioMode("playback"); rec = null; if (ear.listening && !live?.s.asking) ear.close(); }
 function listen(onText, onState) {
   stopListening(); if (ear.listening) { ear.open(20); return onState("on"); } if (!Rec) return onState("off");
   try {
@@ -112,7 +112,7 @@ const TABS = {
       ${beach ? `<button class="face" data-a="course"><span class="what">${what}</span><span class="how">${how}</span><span class="edit">${nb ? "Change course" : "Mark the course"}</span></button>` : `<button class="face" data-a="build" aria-label="Change workout. ${esc(wName(w))}"><span class="what">${wName(w)}</span><span class="how">${wHow(w)}</span><span class="edit">Change workout</span></button>`}
       <button class="drop" id="start" data-a="start"><span>Start</span></button>
       <p class="ready"><span id="gps">${gpsText()}</span><span>${cfg.voice ? "Hal is on" : "Hal is muted"}</span></p>
-      <div class="group" style="margin-top:20px"><button class="item" data-a="camera"><span><b>Camera</b><small>${cfg.camera ? `Hal watches your stroke${cfg.film ? " and films it" : ""}` : "Off. Hal can watch your stroke and film it"}</small></span><span class="mute" aria-hidden="true">›</span></button><button class="item" data-a="plan"><span><b>Race plan</b><small>${cfg.plan.length ? esc(cfg.plan.map(i => { const l = planLine(i); return `${l.what}, ${l.where.toLowerCase()}`; }).join(". ")) : "Tell Hal when to settle, push and wind for the finish"}</small></span><span class="mute" aria-hidden="true">›</span></button><button class="item" role="switch" aria-checked="${!!cfg.ear}" data-sw="ear"><span><b>“Hey Hal”</b><small data-ear>${earText()}</small></span><span class="sw"></span></button></div>
+      <div class="group" style="margin-top:20px"><button class="item" data-a="camera"><span><b>Camera</b><small>${cfg.camera ? `Hal watches your stroke${cfg.film ? " and films it" : ""}` : "Off. Hal can watch your stroke and film it"}</small></span><span class="mute" aria-hidden="true">›</span></button><button class="item" data-a="plan"><span><b>Race plan</b><small>${cfg.plan.length ? esc(cfg.plan.map(i => { const l = planLine(i); return `${l.what}, ${l.where.toLowerCase()}`; }).join(". ")) : "Tell Hal when to settle, push and wind for the finish"}</small></span><span class="mute" aria-hidden="true">›</span></button>${cfg.notes.length ? `<button class="item" data-a="work"><span><b>Working on</b><small>${esc(cfg.notes.slice(0, 3).map(D.nameOf).join(". "))}</small></span><span class="mute" aria-hidden="true">›</span></button>` : ""}<button class="item" role="switch" aria-checked="${!!cfg.ear}" data-sw="ear"><span><b>“Hey Hal”</b><small data-ear>${earText()}</small></span><span class="sw"></span></button></div>
       ${beach ? "" : `<h2>Workouts</h2><div class="chips">${PRESETS.map((p, i) => `<button class="chip" data-p="${i}" aria-pressed="${same(p, w)}">${wName(p)}</button>`).join("")}</div>`}
       <h2>Last seven days</h2><p class="mute" style="margin:-4px auto 12px">${sum ? `${km(sum)} rowed. The bigger the drop, the further you went.` : "Each day you row leaves a drop of ink here."}</p>
       <div class="week">${days.map((d, i) => `<div class="${m[i] ? "on" : ""} ${i === 6 ? "today" : ""}" aria-label="${d.toLocaleDateString("en-GB", { weekday: "long" })}: ${km(m[i])}"><span><i style="width:${m[i] ? Math.max(20, Math.sqrt(m[i] / top) * 100).toFixed(0) : 14}%"></i></span>${d.toLocaleDateString("en-GB", { weekday: "short" })}</div>`).join("")}</div>
@@ -133,26 +133,36 @@ const TABS = {
   hal() {
     view.innerHTML = `<header class="top"><div><h1>Hal</h1><p class="mute">Your coach and cox. Ask about technique here; on the water, press Talk.</p></div>${figure("proteus")}</header>
       <form class="ask"><input id="q" placeholder="Why does the boat check?" enterkeyhint="send" autocomplete="off" aria-label="Question for Hal"><button>Ask</button></form><div id="ans" aria-live="polite"></div>
+      ${cfg.notes.length ? `<h2 id="work">Working on</h2><p class="mute" style="margin:-4px auto 8px">From your debriefs. Hal reminds you in races and gives you the drills in training.</p><div class="group">${cfg.notes.map((n, i) => noteItem(n, i, true)).join("")}</div>` : ""}
       <h2>Technique</h2><div class="group">${Object.values(H.TOPICS).map(t => `<button class="item" data-t="${t.key}"><b>${t.title[0].toUpperCase() + t.title.slice(1)}</b><span class="mute" aria-hidden="true">›</span></button>`).join("")}</div>`;
-    $(".ask").onsubmit = e => { e.preventDefault(); const q = $("#q").value.trim(); if (q) reply(H.answer(q)); $("#q").blur(); };
+    $(".ask").onsubmit = e => { e.preventDefault(); const q = $("#q").value.trim(); if (q) reply(tellNotes(q) ?? H.answer(q)); $("#q").blur(); };
   },
   set() {
     const sw = (k, t, d) => `<button class="item" role="switch" aria-checked="${!!cfg[k]}" data-sw="${k}"><span><b>${t}</b><small>${d}</small></span><span class="sw"></span></button>`;
     const seg = (k, t, o) => `<div class="item"><b>${t}</b><div class="seg">${o.map(([v, l]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${String(cfg[k]) === String(v)}">${l}</button>`).join("")}</div></div>`;
     view.innerHTML = `<header class="top"><h1>Settings</h1>${figure("seal")}</header><h2>Screen</h2><div class="group">${seg("theme", "Display", [["day", "Daylight"], ["night", "Night"]])}${seg("window", "Split average", [[3, "3 s"], [6, "6 s"], [10, "10 s"]])}</div>
-      <h2>Hal</h2><div class="group">${sw("voice", "Spoken coaching", `<span id="vstate">${voiceText()}</span>`)}<div class="item dial"><label for="mood"><b>Race voice</b><output id="moodn">${STYLES[styleOf(cfg.mood)]}</output></label><input type="range" id="mood" min="0" max="4" step="1" value="${styleOf(cfg.mood)}" aria-valuetext="${STYLES[styleOf(cfg.mood)]}"><small id="moodt">${esc(moodText(styleOf(cfg.mood)))}</small><div class="ends" aria-hidden="true"><small>Robotic</small><small>Real cox</small></div></div><button class="item" role="switch" aria-checked="${!!cfg.ear}" data-sw="ear"><span><b>“Hey Hal”</b><small data-ear>${earText()}</small></span><span class="sw"></span></button>${seg("chat", "Cues", [["quiet", "Few"], ["normal", "Some"], ["chatty", "Many"]])}${sw("autoExplain", "Explain at rest", "When a cue isn't working, Hal goes deeper once you paddle")}${seg("callEvery", "Call split and rate<small>Every so many strokes</small>", [[0, "Off"], [30, "30"], [60, "60"]])}</div>
+      <h2>Hal</h2><div class="group">${sw("voice", "Spoken coaching", `<span id="vstate">${voiceText()}</span>`)}<div class="item dial"><label for="mood"><b>Race voice</b><output id="moodn">${STYLES[styleOf(cfg.mood)]}</output></label><input type="range" id="mood" min="0" max="4" step="1" value="${styleOf(cfg.mood)}" aria-valuetext="${STYLES[styleOf(cfg.mood)]}"><small id="moodt">${esc(moodText(styleOf(cfg.mood)))}</small><div class="ends" aria-hidden="true"><small>Robotic</small><small>Real cox</small></div></div><button class="item" role="switch" aria-checked="${!!cfg.ear}" data-sw="ear"><span><b>“Hey Hal”</b><small data-ear>${earText()}</small></span><span class="sw"></span></button>${seg("chat", "Cues", [["quiet", "Few"], ["normal", "Some"], ["chatty", "Many"]])}${sw("debrief", "Debrief after a row", "Hal asks how it felt, and remembers what to work on")}${sw("autoExplain", "Explain at rest", "When a cue isn't working, Hal goes deeper once you paddle")}${seg("callEvery", "Call split and rate<small>Every so many strokes</small>", [[0, "Off"], [30, "30"], [60, "60"]])}</div>
       <h2>Beach sprint</h2><div class="group">${sw("arrow", "Big red arrow", "Points to the next buoy, then the finish")}${seg("turnAt", "Call the turn<small>Metres from the buoy</small>", [[3, "3"], [5, "5"], [8, "8"], [12, "12"]])}${seg("cox", "Phone faces", [[0, "Rower"], [1, "Cox"]])}</div>
       <h2>Opening</h2><div class="group">${sw("intro", "Logo intro", "Plays each time you open the app")}<button class="item" data-a="intro"><span><b>Play it now</b><small>With sound</small></span><span class="mute" aria-hidden="true">›</span></button></div>
       <h2>Mounting your phone</h2><p class="mute">Fix it firmly to the boat, at any angle, in a waterproof case. Stroke rate comes from the boat's movement, so a loose phone or a pocket gives poor readings. Hal finds the bow direction in your first few strokes.</p>
       <h2>Good to know</h2><p class="mute">Keep the app open while you row: iPhones stop GPS for web apps when the screen locks, so Proteus keeps the screen on. With the camera off, Hal coaches rate, split, rhythm and slide control. Turn it on to add body technique. The picture is studied on this phone and never leaves it.</p><p class="mute" style="margin-top:10px">The course map loads from OpenStreetMap, which sees the area you look at. Your sessions, films and marked courses stay on this phone. Export the ones you want to keep from the Log.</p>`;
   },
 };
+/** One thing the rower raised. full: with how Hal watches for it, and the drill. */
+const noteItem = (n, i, full) => `<div class="item"><span><b>${esc(D.nameOf(n))}</b><small>${[D.whenOf(n), n.good ? "Getting better" : n.times > 1 ? `Raised ${n.times} times` : ""].filter(Boolean).join(". ")}${full ? `${D.whenOf(n) || n.good || n.times > 1 ? ". " : ""}${D.watch(n)}.` : ""}</small>${full && D.drillsOf(n).length ? `<small class="drill">Drill: ${esc(D.drillsOf(n)[Math.max(0, n.drilled ?? 0) % D.drillsOf(n).length])}</small>` : ""}</span><button class="chip" data-forget="${i}" aria-label="Remove ${esc(D.nameOf(n))}">Remove</button></div>`;
+/** Something about your rowing typed on Hal's screen: remember it, or say what he remembers. */
+function tellNotes(q) {
+  const c = D.command(q), had = c?.forget && cfg.notes.some(n => n.key === c.forget); if (c?.read) return [D.recall(cfg.notes)]; if (!had && !D.isComment(q)) return null;
+  if (had) { keep({ notes: cfg.notes.filter(n => n.key !== c.forget) }); render(); return ["Okay. I'll stop reminding you."]; }
+  const d = new D.Debrief({ notes: cfg.notes }), r = d.hear(q); if (!r) return null; keep({ notes: d.notes }); render(); return [r.say.replace(/ Anything else\?$/, ""), ...d.added.map(n => D.drillsOf(n)[0]).filter(Boolean)];
+}
 const reply = a => { $("#ans").innerHTML = `<div class="ans">${(a ?? ["I don't know that one. Try the catch, the slide, rate, breathing or boat check."]).map(x => `<p>${esc(x)}</p>`).join("")}</div>`; };
 function render() { TABS[tab](); $$("#tabs button").forEach(b => b.dataset.tab === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")); }
 $("#tabs").onclick = e => { const t = e.target.closest("button")?.dataset.tab; if (t) { const was = FIG[tab]; tab = t; render(); view.scrollTop = 0; morph($(".fig", view), was); } };
 view.onclick = e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.mode && d.mode !== cfg.mode) { keep({ mode: d.mode }); render(); } if (d.a === "course") courseScreen(); if (d.a === "camera") cameraSheet(); if (d.a === "plan") planSheet();
+  if (d.mode && d.mode !== cfg.mode) { keep({ mode: d.mode }); render(); } if (d.a === "course") courseScreen(); if (d.a === "camera") cameraSheet(); if (d.a === "plan") planSheet(); if (d.a === "work") { tab = "hal"; render(); $("#work").scrollIntoView(); }
+  if (d.forget) { const y = view.scrollTop; keep({ notes: cfg.notes.filter((_, i) => i !== +d.forget) }); render(); view.scrollTop = y; }
   if (d.a === "start") start(false); if (d.a === "sim") start(true); if (d.a === "build") builder(); if (d.a === "intro") { V.hush(); openAgain(true); }
   if (d.p) { const p = PRESETS[d.p]; keep({ workout: p.kind ? { ...p } : null }); const x = $(".chips").scrollLeft, y = view.scrollTop; render(); $(".chips").scrollLeft = x; view.scrollTop = y; }
   if (d.s) showSession(d.s);
@@ -219,6 +229,30 @@ function planSheet() {
   const mine = { state: show, text: say, ask() { speak("Yes?", true); ear.open(9); } }; heard = mine; draw(); if (cfg.ear) ear.start().then(ok => { if (!ok || heard !== mine || !sheet.open) return; show("on"); ear.open(30); });
   sheet.addEventListener("close", () => { if (heard === mine) heard = null; if (!live && !starting) { ear.stop(); render(); } }, { once: true });
   sheet.onclick = e => { const b = e.target.closest("button"), d = b?.dataset; if (!d) return; if (d.del) { p.remove(+d.del); answer = ""; save(); draw(); } if (d.say) say(d.say); if ("mic" in d) mic(); };
+  sheet.onsubmit = e => { e.preventDefault(); say($("#say", sheet).value); };
+}
+
+/** After a row: how did it feel? Say it, type it, or tap one. Hal remembers it for next time. */
+function debriefSheet(s) {
+  const d = new D.Debrief({ notes: cfg.notes, strokes: s.strokes, pieces: s.pieces, race: !!s.race, total: D.sizeOf(s), now: s.date }), had = s.felt ?? []; let answer = d.ask(); if (cfg.voice) V.unlock();
+  const seen = s.debrief.work.map(w => D.seenAs(w.key)).filter(k => k);
+  const save = () => { keep({ notes: d.notes }); s.felt = [...had, ...d.told]; S.saveSession(s).catch(() => {}); };
+  const chip = (q, a = "say") => `<button class="chip" data-${a}="${esc(q)}">${esc(a === "say" ? q : D.nameOf({ key: q }))}</button>`;
+  const draw = () => {
+    const y = sheet.scrollTop, saw = seen.filter(k => !d.notes.some(n => n.key === k));
+    openSheet("Debrief", `<p id="said" style="font-size:20px;font-weight:600;margin-top:4px" aria-live="polite">${esc(answer)}</p>
+      ${d.open ? `<p id="hear" class="mute" style="min-height:29px" aria-live="polite"></p><form class="ask" style="margin-top:8px"><input id="say" placeholder="${d.step === "when" ? "In the last 500" : "I came off the legs"}" enterkeyhint="send" autocomplete="off" aria-label="Say to Hal"><button>Tell Hal</button></form>
+      <div class="wrap">${D.choices(d).map(q => chip(q)).join("")}${d.added.length || d.step === "more" ? chip("That's it") : ""}</div>
+      ${saw.length && d.step !== "when" ? `<h2>Hal noticed</h2><p class="mute" style="margin:-4px auto 10px">Tap one to work on it</p><div class="wrap">${saw.map(k => chip(k, "saw")).join("")}</div>` : ""}<button class="btn go" data-mic style="margin-top:16px">Speak to Hal</button>` : ""}
+      ${d.notes.length ? `<h2>Working on</h2><div class="group">${d.notes.map((n, i) => noteItem(n, i, !d.open)).join("")}</div>` : ""}`, d.open && !d.told.length && !d.added.length ? "Skip" : "Done"); sheet.scrollTop = d.open ? y : 0;
+  };
+  const show = (st, t) => { const h = $("#hear", sheet); if (h) h.textContent = st === "hearing" ? `“${t}”` : st === "on" ? "Listening…" : st === "loading" ? "Getting ready to listen…" : st === "off" ? "I can't hear you here. Type it, or tap one." : ""; };
+  const again = () => { if (ear.listening && d.open) { ear.open(25); show("on"); } }, tell = (a, urgent = true) => { answer = a; draw(); sheet.scrollTop = 0; speak(a, urgent); again(); };
+  const say = (t, sure = true) => { t = t.trim(); if (!t) return; const r = d.hear(t, sure); if (r) save(); tell(r?.say ?? "Tell me what to work on, such as the legs, the slide or the rate."); if (!d.open) ear.close(); };
+  const mic = async () => { show("loading"); if (cfg.ear) await ear.start(); if (!sheet.open || heard !== mine) return; listen(t => say(t, !ear.listening), show); };
+  const mine = { state: show, text: t => say(t, false), ask() { speak("Yes?", true); ear.open(12); } }; heard = mine; ear.debrief(true); tell(answer); if (cfg.ear) ear.start().then(ok => { if (ok && heard === mine && sheet.open) again(); });
+  sheet.addEventListener("close", () => { if (heard === mine) heard = null; ear.debrief(false); if (!live && !starting) { ear.stop(); render(); if (shown === s && !detail.hidden) { const y = detail.scrollTop; showSession(s.id); detail.scrollTop = y; } } }, { once: true });
+  sheet.onclick = e => { const b = e.target.closest("button"), x = b?.dataset; if (!x) return; if (x.forget) { d.notes.splice(+x.forget, 1); d.added = d.added.filter(n => d.notes.includes(n)); save(); draw(); } if (x.say) say(x.say); if (x.saw) { d.step = "more"; d.add({ key: x.saw }); d.told.push(`${D.nameOf({ key: x.saw })} (Hal noticed)`); save(); tell(`Got it. ${D.nameOf({ key: x.saw })}. Anything else?`); } if ("mic" in x) mic(); };
   sheet.onsubmit = e => { e.preventDefault(); say($("#say", sheet).value); };
 }
 
@@ -310,7 +344,7 @@ async function begin(sim) {
   keepAwake();
   if (filming) filming = await filming;
   const src = sim ? new Simulator({ seed: Date.now() % 9999 }) : null, t0 = sim ? 0 : clock();
-  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, mood: cfg.mood, plan: cfg.plan, race: raceLength(), ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind !== "you" && (!live?.sim || live.x === 1)) speak(line.text, line.kind === "call" || line.kind === "answer", line.heat); });
+  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, mood: cfg.mood, plan: cfg.plan, race: raceLength(), notes: cfg.notes, debrief: cfg.debrief, ear: cfg.ear && !PREVIEW, raceDay: beach || !!cfg.workout?.kind && !(cfg.workout.reps > 1) && (cfg.workout.kind === "distance" || !!cfg.plan.length), ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind !== "you" && (!live?.sim || live.x === 1)) speak(line.text, line.kind === "call" || line.kind === "answer", line.heat); });
   if (sim && beach) { src.head = 60 * Math.PI / 180; src.steer = x => steer(s.nav, x); src.onYaw = (t, a) => s.nav.yaw(t, a, 90, 0); }
   live = { s, sim: src, x: 1, page: 0, pages: [...(beach ? ["Course", "Map", "Numbers"] : ["Numbers", "Piece"]), ...(filming ? ["Camera"] : []), "Stroke", "Hal"], last: performance.now(), saved: performance.now(), motion };
   if (!sim && fresh()) s.fix({ ...gps.fix, t: gps.fix.t });
@@ -320,6 +354,7 @@ async function begin(sim) {
     if (cfg.film && cam.film(String(s.wall), toast)) s.film = clock();
   }
   if (!beach && cfg.workout?.kind) { s.startWorkout(cfg.workout); goPage("Piece"); }
+  s.opening();
   live.timer = setInterval(loop, 100); loop();
   if (!sim && !motion) toast("Motion access is off, so there's no stroke rate. Allow Motion for this site, then start again.");
   else if (!sim) setTimeout(() => { if (live && !live.sim && !motionSeen) toast("This device has no motion sensor, so there's no stroke rate."); }, 4000);
@@ -470,7 +505,7 @@ function lock() {
 function tellHal(t, aloud) {
   t = t.trim(); if (!t || !live) return; if (sheet.open) sheet.close(); live.ear = null; const r = live.s.hear(t, aloud === true); if (r.course && !live.sim) keep({ course: r.course });
   if (r.mute !== undefined) { keep({ voice: !r.mute }); r.mute ? V.hush() : V.unlock(); $("[data-a=voice]", box).classList.toggle("off", r.mute); } if (r.mood !== undefined) keep({ mood: r.mood }); if (r.plan) keep({ plan: r.plan, race: r.race || cfg.race });
-  if (r.asking && ear.listening) ear.open(18); live.painted = 0;
+  if (r.notes) keep({ notes: r.notes }); ear.debrief(!!live.s.debrief?.open); if (r.asking && ear.listening) ear.open(18); live.painted = 0;
 }
 const liveEar = {
   state(st, t) { const h = sheet.open && $("#hear", sheet); if (h) h.textContent = st === "hearing" ? `“${t}”` : st === "on" ? "Listening…" : "Tap a question, or type one."; if (live) { live.ear = st === "hearing" ? `“${t}”` : st === "on" ? "Listening…" : null; live.painted = 0; } },
@@ -478,7 +513,7 @@ const liveEar = {
 };
 
 function talk() {
-  const quick = [...(live.s.plan.items.length ? ["Read my race plan"] : ["Settle 200 metres in", "Wind with 300 metres to go"]), ...(live.s.nav ? ["How far to the buoy?", "Go again", "Mark the buoy", "Mark the finish"] : []), "What's my split?", "How's my technique?", "Why?", "Give me a drill", "Motivate me", "Five hundred metre piece", "Stop the piece", "Talk less", "Talk more"];
+  const quick = [...(live.s.plan.items.length ? ["Read my race plan"] : ["Settle 200 metres in", "Wind with 300 metres to go"]), ...(live.s.nav ? ["How far to the buoy?", "Go again", "Mark the buoy", "Mark the finish"] : []), ...(live.s.debrief?.open ? D.choices(live.s.debrief) : live.s.strokes.length > 20 && !live.s.race ? ["Debrief"] : []), "What's my split?", "How's my technique?", "Why?", "Give me a drill", "Motivate me", "Five hundred metre piece", "Stop the piece", "Talk less", "Talk more"];
   openSheet("Ask Hal", `<p id="hear" style="font-size:20px;font-weight:600;min-height:29px;margin-bottom:14px" aria-live="polite"></p><div class="wrap">${quick.map(q => `<button class="chip" data-say="${q}">${q}</button>`).join("")}</div><form class="ask" style="margin-bottom:0"><input id="say" placeholder="Or type: rate 24" enterkeyhint="send" autocomplete="off" aria-label="Say to Hal"><button>Ask</button></form>`);
   const say = tellHal; if (ear.listening) V.hush();
   sheet.onclick = e => { const q = e.target.closest("[data-say]")?.dataset.say; if (q) say(q); };
@@ -488,12 +523,12 @@ function talk() {
 }
 
 async function finish() {
-  const s = live.s; clearInterval(live.timer); V.hush(); heard = null; ear.stop(); live.chart?.stop(); cam.onframe = null; try { wake?.release(); } catch { /* gone */ }
+  const s = live.s, ask = cfg.debrief && !s.felt.length && s.strokes.length >= 20; clearInterval(live.timer); V.hush(); heard = null; ear.debrief(false); if (!ask) ear.stop(); if (cfg.notes.length) keep({ notes: s.kept }); live.chart?.stop(); cam.onframe = null; try { wake?.release(); } catch { /* gone */ }
   const r = s.record(); live = null; if (s.film) r.film = !!await cam.endFilm(); cam.off(); box.hidden = true; box.innerHTML = ""; S.clearLive().catch(() => {});
-  if (r.strokes.length < 3 && r.dist < 50) { S.removeFilm(r.id).catch(() => {}); toast("Too short to save."); return render(); }
+  if (r.strokes.length < 3 && r.dist < 50) { S.removeFilm(r.id).catch(() => {}); toast("Too short to save."); ear.stop(); return render(); }
   try { await S.saveSession(r); } catch { toast("This phone's storage is full, so the session couldn't be saved. Export it now."); }
   sessions = await S.allSessions().catch(() => [r]); if (!sessions.some(x => x.id === r.id)) sessions.unshift(r);
-  render(); showSession(r.id);
+  render(); showSession(r.id); if (ask && !live) debriefSheet(sessions.find(x => x.id === r.id)); else if (!live) ear.stop();
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && live) keepAwake(); else if (live && !live.sim && live.s.strokes.length > 5) S.saveLive(live.s.record()).catch(() => {}); });
 document.addEventListener("keydown", e => {
@@ -514,6 +549,7 @@ function showSession(id) {
     ${s.film ? `<h2>Film</h2><div id="film"><p class="mute">Loading your film</p></div>` : ""}
     ${s.track.length > 10 ? `<h2>Route</h2><svg class="plot" id="map" role="img" aria-label="Route, a heavier line where you were faster"></svg><p class="mute small" style="margin-top:6px">The ink runs heavier where you were faster.</p>` : ""}
     ${s.strokes.length > 5 ? `<h2>Split and rate</h2><div class="read num" id="read"></div><svg class="plot" id="chart" role="img" aria-label="Split and stroke rate by distance"></svg>` : ""}
+    ${s.felt?.length ? `<h2>What you told Hal</h2><div class="said">${s.felt.map(x => `<p>${esc(x[0].toUpperCase() + x.slice(1))}</p>`).join("")}</div>` : ""}${s.strokes.length >= 20 ? `<button class="btn" data-a="debrief" style="margin-top:20px">${s.felt?.length ? "Tell Hal more" : "Debrief with Hal"}</button>` : ""}
     <h2>Hal's debrief</h2><div class="said">${d.good.map(x => `<p>${esc(x)}</p>`).join("")}${d.work.map(w => `<div><p><b>${esc(w.title)}</b></p><p>${esc(w.evidence)} Seen in ${Math.round(w.share * 100)}% of the session.</p><p class="mute">${esc(w.why)}</p><p>The fix: ${esc(w.fix)} ${esc(w.drill)}</p></div>`).join("") || (s.strokes.length < 20 ? "<p>Row at least 20 strokes and I'll have something useful to say.</p>" : "<p>No consistent faults. Keep doing exactly that.</p>")}${(s.notes ?? []).length ? `<div><p><b>Questions to look up</b></p>${s.notes.map(n => `<p>${esc(n)}</p>`).join("")}</div>` : ""}</div>
     ${tech.length > 5 ? `<h2>Drive sequence</h2><div class="seq">${[["Legs", 0, med("legs")], ["Body", med("body"), 1], ["Arms", med("arms"), 1]].map(([n, a, b]) => `<span>${n}</span><div><i style="left:${(a * 100).toFixed(0)}%;width:${((Math.min(b, 1) - a) * 100).toFixed(0)}%"></i></div>`).join("")}</div><p class="mute small" style="margin-top:8px">When each part moves, from catch to finish. From ${s.source === "unit" ? "the unit's" : "the phone's"} camera, ${tech.length} strokes.</p>` : ""}
     ${s.curve ? `<h2>Your stroke</h2><svg class="plot" viewBox="0 0 340 132" id="curve" role="img" aria-label="Average boat acceleration through the stroke"></svg><p class="mute small" style="margin-top:6px">Average boat acceleration, catch to catch, over your last ${Math.min(10, s.strokes.length)} strokes. A shallower dip means less check.</p>` : ""}
@@ -566,6 +602,7 @@ detail.onclick = async e => {
   const b = e.target.closest("button"), a = b?.dataset.a, s = shown; if (!b) return; const n = `proteus-${new Date(s.date).toISOString().slice(0, 16).replace(/[:T]/g, "-")}`;
   if (b.dataset.at) { const v = $("#film video"); v.currentTime = Math.max(0, +b.dataset.at - 4); v.play().catch(() => {}); }
   if (a === "film") { const f = $("#film").blob; shareFile(new File([f], `${n}.${/mp4/.test(f.type) ? "mp4" : "webm"}`, { type: f.type.split(";")[0] })); }
+  if (a === "debrief") debriefSheet(s);
   if (a === "back") { $("#film video", detail)?.pause(); detail.hidden = true; ro?.disconnect(); }
   if (a === "tcx") share(`${n}.tcx`, "application/xml", S.toTCX(s)); if (a === "csv") share(`${n}.csv`, "text/csv", S.toCSV(s));
   if (a === "del") {
