@@ -69,11 +69,11 @@ let wake; const keepAwake = async () => { try { wake = await navigator.wakeLock?
 const voiceText = () => ({ ready: "Recorded voice, saved for offline", loading: `Saving Hal's voice: ${V.voice.pct}%` })[V.voice.state] ?? "Using this phone's voice";
 V.voice.onchange = () => { const e = $("#vstate"); if (e) e.textContent = voiceText(); };
 const speak = (text, urgent, heat) => { if (cfg.voice) V.speak(text, urgent, heat); };
-const earText = () => !cfg.ear ? "Off. Turn on to talk to Hal without touching the phone" : ({ on: "Listening for his name", loading: "Getting ready. The first time downloads about 47 MB", blocked: "The microphone is blocked. Allow it for this site in your phone's settings", failed: "Couldn't start listening. Try again with signal" })[ear.state] ?? "Listens while you row and while you plan a race";
-ear.onchange = () => { V.shareMic(ear.state === "on" || ear.state === "loading"); for (const e of $$("[data-ear]")) e.textContent = earText(); if (ear.state === "blocked" && live) toast("Hal can't hear you: the microphone is blocked. Press Talk instead."); if (ear.state === "failed" && live) toast("Hey Hal couldn't start. Press Talk instead."); if (ear.state === "on" && live) { toast("Say “Hey Hal” whenever you need him."); live.painted = 0; } };
+const earText = () => !cfg.ear ? "Off. Turn on to talk to Hal without touching the phone (47 MB, once)" : ({ on: "Listening for his name", loading: ear.pct === null ? "Getting ready" : `Downloading, ${ear.pct}%. This happens once`, blocked: "The microphone is blocked. Allow it for this site in your phone's settings", failed: "Couldn't start listening. Try again with signal" })[ear.state] ?? "Listens while you row and while you plan a race";
+ear.onchange = () => { const mic = ear.state === "on" || ear.state === "loading"; if (mic !== sharing) V.shareMic(sharing = mic); for (const e of $$("[data-ear]")) e.textContent = earText(); if (ear.state === "blocked" && live) toast("Hal can't hear you: the microphone is blocked. Press Talk instead."); if (ear.state === "failed" && live) toast("Hey Hal couldn't start. Press Talk instead."); if (ear.state === "on" && live) { toast("Say “Hey Hal” whenever you need him."); live.painted = 0; } };
 ear.deaf = () => ear.awake && V.talking();                    // so he doesn't take his own question for your answer
 /** Send what the microphone hears to fn until let go of. Uses "Hey Hal" listening if it's on, else the phone's own recogniser. */
-let heard = null;
+let heard = null, sharing = false;
 const hearing = { wake() { if (!live?.s.atBuoy) V.hush(); heard?.state("on"); }, ask() { heard?.ask?.(); }, words(t) { if (t) heard?.state("hearing", t); }, text(t) { heard?.text(t); }, sleep() { heard?.state("ended"); } }; ear.on = hearing;
 const Rec = window.SpeechRecognition ?? window.webkitSpeechRecognition; let rec = null;
 function stopListening() { try { rec?.abort(); } catch { /* already stopped */ } if (rec) V.audioMode("playback"); rec = null; if (ear.listening && !live?.s.plan.asking) ear.close(); }
@@ -157,7 +157,7 @@ view.onclick = e => {
   if (d.p) { const p = PRESETS[d.p]; keep({ workout: p.kind ? { ...p } : null }); const x = $(".chips").scrollLeft, y = view.scrollTop; render(); $(".chips").scrollLeft = x; view.scrollTop = y; }
   if (d.s) showSession(d.s);
   if (d.t) { const t = H.TOPICS[d.t]; reply([...t.why, `The fix: ${t.fix}`, t.drill]); view.scrollTo({ top: 0, behavior: "smooth" }); }
-  if (d.sw) { keep({ [d.sw]: !cfg[d.sw] }); b.setAttribute("aria-checked", cfg[d.sw]); if (d.sw === "ear") { if (cfg.ear) ear.start().then(() => { if (!live && !sheet.open) ear.stop(); }); else ear.stop(); for (const e of $$("[data-ear]")) e.textContent = earText(); } }
+  if (d.sw) { keep({ [d.sw]: !cfg[d.sw] }); b.setAttribute("aria-checked", cfg[d.sw]); if (d.sw === "ear") { if (cfg.ear) ear.start().then(() => { if (!live && !sheet.open && ear.listening) ear.stop(); }); else ear.stop(); for (const e of $$("[data-ear]")) e.textContent = earText(); } }
   if (d.set) { keep({ [d.set]: isNaN(d.v) ? d.v : +d.v }); $$(`[data-set=${d.set}]`).forEach(x => x.setAttribute("aria-pressed", x === b)); }
 };
 const moodText = m => ["The facts, and nothing else", "Quiet and steady", "Clear calls at the big moments", "More energy, building to the finish", "Counts calls in on the strokes, and talks like a cox"][m];
@@ -301,6 +301,7 @@ async function start(sim) { if (live || starting) return; starting = true; try {
 async function begin(sim) {
   if (!sim && PREVIEW) return toast("This preview can't use GPS. Tap Simulated row to see it working.");
   const beach = cfg.mode === "beach"; if (beach && !sim && !cfg.course.buoys.length) { courseScreen(); return toast("Mark at least one buoy first."); }
+  if (cfg.plan.length && !beach && !cfg.workout?.kind) toast("Just rowing. Pick a distance for Hal to call your race plan.");
   if (cfg.voice) V.unlock();
   if (cfg.ear && !PREVIEW) ear.start();
   let filming = null; if (cfg.camera && !sim) filming = cam.on(cfg.lens).then(() => true, e => { toast(`${e.message} Rowing without it.`); return false; });

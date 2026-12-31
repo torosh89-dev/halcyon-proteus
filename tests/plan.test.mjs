@@ -67,3 +67,12 @@ test("said to Hal during a session", () => {
 test("the race recordings match the script", { skip: !existsSync(new URL("../voice/race.json", import.meta.url)) && "not recorded yet" }, () => {
   const idx = JSON.parse(readFileSync(new URL("../voice/race.json", import.meta.url))), bin = readFileSync(new URL("../voice/race.bin", import.meta.url)); assert.equal(bin.length, idx.size); assert.deepEqual(raceCatalogue().filter(p => !idx.clips[p]), [], "phrases without a recording"); for (const [p, [at, n]] of Object.entries(idx.clips)) assert.ok(n > 700 && at + n <= bin.length && bin[at] === 0xff, `bad clip: ${p}`);
 });
+test("ordinary talk isn't taken for a plan, and numbers aren't one out", () => {
+  const says = (q, f = () => {}) => { const s = new Session(0, {}); s.now = 1; f(s); s.hear(q); return s; };
+  for (const q of ["settle down", "are you a robot", "how should I race a 2k", "hold two minutes"]) { const s = says(q); assert.equal(s.plan.items.length, 0, q); assert.equal(s.mood, 2, q); assert.equal(s.plan.race, 0, q); }
+  assert.equal(says("five minutes at rate 20").rate, 20); for (const [q, n] of [["a 2k piece", 2000], ["a 500 metre piece", 500], ["do a 1k", 1000], ["a thousand metre piece", 1000], ["a two thousand metre piece", 2000]]) assert.equal(says(q).pieces.w.amount, n, q);
+  assert.ok(new RacePlan().hear("settle 200 metres in").say.endsWith("How long is the race?"));
+});
+test("asked for mid-race with no place, a push comes straight away, and the race can't be restarted by mistake", () => {
+  const { s, at } = row({ mood: COX }, { kind: "distance", amount: 1000 }, 120), d = s.pieces.d0; s.hear("give me a power ten", true); assert.equal(at.at(-1).text, "Power 10! Go!"); assert.equal(s.plan.items.length, 0); s.hear("start the race", true); assert.equal(at.at(-1).text, "You're already racing."); assert.ok(s.pieces.active); assert.equal(s.pieces.d0, d);
+});

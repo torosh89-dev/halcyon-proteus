@@ -185,7 +185,7 @@ export class Session {
   }
   pieceDone(r) {
     const s = this.strokes.slice(r.n0); r.rate = H.mean(s.map(x => x.rate)); r.strokes = s.length; r.review = H.pieceReview(s); this.reviews.push(r.review);
-    this.say(`${r.stopped ? "Piece stopped." : "Piece done."} ${Math.round(r.dist)} metres in ${H.sayTime(r.time)}. Average ${H.saySplit(r.split)}${s.length ? `, rate ${Math.round(r.rate)}` : ""}.`, "call");
+    this.say(`${r.stopped ? "Piece stopped." : "Piece done."} ${Math.round(r.dist)} metres in ${H.sayTime(r.time)}.${Number.isFinite(r.split) ? ` Average ${H.saySplit(r.split)}${s.length ? `, rate ${Math.round(r.rate)}` : ""}.` : ""}`, "call");
     this.deep = [...r.review];
   }
   lap() {
@@ -206,7 +206,8 @@ export class Session {
    *  Returns settings the app should apply, if any. */
   hear(text, aloud = false) {
     this.emit(text, "you"); const mood = moodFrom(text, this.mood); if (mood !== null) { this.mood = mood; this.say(MOOD_SAID[mood], "answer"); return { mood }; }
-    const plan = this.plan.hear(text, this.nav ? "course" : this.pieces.phase !== "idle");
+    const plan = this.plan.hear(text, this.nav ? "course" : this.pieces.phase !== "idle", !!this.race);
+    if (plan?.now) { if (plan.say) this.say(plan.say, "answer"); this.planCall(this.plan.now(plan.now, { rate: this.rate, split: this.split })); return { plan: this.plan.items, race: this.plan.race }; }
     if (plan) {
       if (plan.start && this.nav) { this.nav.reset(); this.say("Course ready. Go when you're ready.", "answer"); } else if (plan.start) this.startWorkout({ kind: "distance", amount: this.plan.race, standing: !(this.now - this.lastStrokeT < 5) }); else this.say(plan.say, "answer");
       return { plan: this.plan.items, race: this.plan.race, asking: this.plan.asking };

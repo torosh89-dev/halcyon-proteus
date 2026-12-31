@@ -45,7 +45,7 @@ export const rouse = (style, n) => ROUSE[style] ? ROUSE[style][n % ROUSE[style].
 export const heat = (style, done = 0) => { const d = Math.min(Math.max(done, 0), 1); return style === CALM ? -1 : style === FIRED ? 0.4 + 0.45 * d : style === COX ? 0.6 + 0.4 * d : 0; };
 /** What the rower can say to change it. */
 export function moodFrom(text, now) {
-  const t = text.toLowerCase().replace(/[’]/g, "'"); if (/\d|\bhundred\b|\bhalf ?way\b/.test(t)) return null;
+  const t = text.toLowerCase().replace(/[’]/g, "'"); if (/^(are|is|do|does|what|what's|how|why|who|when)\b/.test(t) || /\d|\bhundred\b|\bhalf ?way\b/.test(t)) return null;
   if (/\b(be|sound|more|talk|act) .*\b(cox|coxswain)\b|\b(real|proper|race) cox\b/.test(t)) return COX; if (/\brobot(ic)?\b/.test(t)) return ROBOT;
   if (/\b(more|with) (emotion|energy|passion|excite(d|ment))\b|\b(more|be) (emotional|passionate|energetic)\b/.test(t)) return Math.min(now + 1, COX); if (/\b(less|no|without) (emotion|energy|passion|excitement|shouting)\b|\btone it down\b/.test(t)) return Math.max(now - 1, ROBOT);
   if (/\bfired? up\b|\bget (excited|hyped|loud)\b|\bhype me\b/.test(t)) return FIRED; if (/\b(be|stay|sound|more) calm(er)?\b|\bcalm down\b|^calm(er)?$/.test(t)) return CALM; if (/\bnormal (emotion|voice|energy|mood)\b|\bback to normal\b|\bbe normal\b/.test(t)) return NORMAL; return null;

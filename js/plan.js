@@ -4,7 +4,7 @@ import { NUM, toNumber, saySplit, sayTime } from "./hal.js";
 // at: which end the place is measured from ("start", "finish", or "part" for halfway and the like). unit: m, s (seconds) or st (strokes).
 // auto: the rower didn't say where, so a short race brings it in: 200 m in is no use in a 250 m race.
 const ACTS = {
-  settle: { re: /\bsettl(e|ing)\b|\b(on ?to|find|into) (my |the |our )?(race )?(pace|rhythm)\b/, name: "Settle", one: true, auto: { at: "start", n: 200, part: 0.2 }, call: (i, s) => `Settle now. Onto race pace.${!i.rate && s.split ? ` Find ${saySplit(s.split)}.` : ""}${i.rate || s.rate ? ` Rate ${i.rate || s.rate}.` : ""}` },
+  settle: { re: /\bsettl(e|ing)\b(?! down$)|\b(on ?to|find|into) (my |the |our )?(race )?(pace|rhythm)\b/, name: "Settle", one: true, auto: { at: "start", n: 200, part: 0.2 }, call: (i, s) => `Settle now. Onto race pace.${!i.rate && s.split ? ` Find ${saySplit(s.split)}.` : ""}${i.rate || s.rate ? ` Rate ${i.rate || s.rate}.` : ""}` },
   sprint: { re: /\bsprint(ing)?\b|\bempty the tank\b|\ball out\b|\beverything\b/, name: "Sprint", one: true, auto: { at: "finish", n: 150, part: 0.15 }, call: i => `Sprint now. Everything now!${i.rate ? ` Rate ${i.rate}.` : ""}` },
   wind: { re: /\bwind(ing)?\b(?! down)|\bbuild(ing)?\b|\blift(ing)?\b|\b(pick|speed|bring|take|put|push)(ing)? (it |the pace |the rate |my rate |the speed )?up\b|\brate up\b|\bincrease\b/, name: "Wind for the finish", one: true, auto: { at: "finish", n: 300, part: 0.3 }, call: i => `Wind it up. Pick up the pace to the finish.${i.rate ? ` Rate ${i.rate}.` : ""}` },
   push: { re: /\bpush(es|ing)?\b|\bpower (five|ten|fifteen|twenty|thirty|strokes|\d+)\b|\bbig (five|ten|twenty|\d+|strokes)\b|\bgo hard\b|\battack\b/, name: i => i.count ? `Push for ${i.count}` : "Push", call: i => i.count ? `Push for ${i.count}. Go!` : "Push now. Go!" },
@@ -26,7 +26,7 @@ export const said = i => `${nameOf(i)}. ${where(i)}`;
 export const shown = i => ({ what: nameOf(i), where: where(i).replace(/\.$/, "") });
 /** Every fixed phrase the plan can need, for the recordings. */
 export const PLAN_LINES = [...Object.entries(ACTS).filter(([k]) => k !== "say" && k !== "rate").flatMap(([, a]) => [typeof a.name === "string" ? `${a.name}.` : `${a.name({})}.`, a.call({}, {})]), ...PUSHES.map(n => `Push for ${n}.`), "Change of rate.", "Halfway.", "A quarter of the way.", "Three quarters of the way.", "Off the start.", "in.",
-  "Okay.", "Here's your race plan.", "No race plan yet.", "Race plan cleared.", "That's out of the plan.", "That isn't in the plan.", "When should I say it?", "How long is the race?", "Your race is", "That's longer than the race.", "Say start the race when you're ready.", "Yes?", "I didn't catch that."];
+  "Okay.", "Here's your race plan.", "No race plan yet.", "Race plan cleared.", "That's out of the plan.", "That isn't in the plan.", "When should I say it?", "How long is the race?", "Your race is", "That's longer than the race.", "Say start the race when you're ready.", "Yes?", "I didn't catch that.", "You're already racing."];
 
 // ---------------------------------------------------------------- understanding
 
@@ -63,7 +63,7 @@ function clause(t) {
 const ASKED = /\b(want|wanna|won't|wont|remind|tell|call|plan|give me|need|let's|i'll|we'll|i'd|going to|add|put)\b/;
 /** Everything the rower asked for in one breath, or null if it isn't about the race plan. */
 export function planFrom(text) {
-  const t = tidy(text).replace(/^(hey |ok |okay )?(hal|proteus)\b[, ]*/, ""); if (/^(how|why|what|when|where|who|which|am|is|are|do|does|did|restart|reset|stop)\b|\bwind down\b|\bpiece\b/.test(t)) return null;
+  const t = tidy(text).replace(/^(hey |ok |okay )?(hal|proteus)\b[, ]*/, ""); if (/^(how|why|what|when|where|who|which|am|is|are|do|does|did|restart|reset|stop)\b|\bwind down\b|\bpiece\b/.test(t) || new RegExp(`^(hold )?${NUM}${UNIT}( at| of)?( rate .*)?$`).test(t)) return null;      // "five minutes at rate 20" is a target for now
   const parts = [t]; const cut = /,? ?\b(?:and then|then|and also|also|and)\b |, ?/g; let m;
   while ((m = cut.exec(parts.at(-1)))) {
     const s = parts.at(-1), a = s.slice(0, m.index), b = s.slice(m.index + m[0].length); if (new RegExp(`^${NUM}`).test(`${b} `) || !actIn(a) && !/\brate\b/.test(a)) continue;
@@ -86,26 +86,27 @@ export class RacePlan {
   read() { return this.items.length ? `Here's your race plan. ${this.items.map(said).join(" ")}` : "No race plan yet."; }
   add(list) {
     const total = this.race, bad = list.find(i => total && i.unit === "m" && !i.auto && i.at !== "part" && i.n >= total); if (bad) return "That's longer than the race.";
-    for (const i of list) { this.items = this.items.filter(x => ACTS[i.act].one ? x.act !== i.act : !(x.at === i.at && x.n === i.n && x.unit === i.unit && x.act === i.act)); this.items.push(i); } this.items.sort(order); if (this.items.length > 12) this.items.length = 12;
+    for (const i of list) { this.items = this.items.filter(x => ACTS[i.act].one ? x.act !== i.act : !(x.at === i.at && x.n === i.n && x.unit === i.unit && x.act === i.act)); this.items.push(i); } this.items.sort(order); if (this.items.length > 20) this.items.length = 20;
     return `Okay. ${list.map(said).join(" ")}`;
   }
   remove(k) { this.items.splice(k, 1); }
   /** Returns {say, start?} or null if this wasn't about the plan. ready: true if a race or course is already set up. */
-  hear(text, ready = false) {
+  hear(text, ready = false, racing = false) {
     let t = tidy(text); if (!ready) t = t.replace(/^stop (the )?race$|^start (the )?rate$/, "start the race");       // "stop" and "start" sound alike over the water, and there's nothing to stop yet
     const was = this.wait; this.wait = null;
     if (was && /^(no|cancel|never ?mind|forget it|nothing)\b/.test(t)) return { say: "Okay." };
     if (/\b(clear|cancel|delete|scrap|forget|wipe|remove)\b.*\bplan\b/.test(t)) { this.items = []; return { say: "Race plan cleared." }; }
     if (/\bplan\b/.test(t) && /\b(read|what'?s?|hear|go through|tell|remind me of|check|say)\b/.test(t) || t === "race plan" || t === "plan") return { say: this.read() };
     const cut = t.match(/^(?:take out|remove|cancel|delete|scrap|forget|no) (?:the |my |that )?(.+)/); if (cut && actIn(cut[1])) { const a = actIn(cut[1]), n = this.items.length; this.items = this.items.filter(x => x.act !== a); return { say: this.items.length < n ? "That's out of the plan." : "That isn't in the plan." }; }
-    const start = /\b(start|begin|ready (?:for|to)|set up|line up)\b.*\brace\b/.test(t), r = t.match(RACE), n = r ? length(`${r[1] ?? r[3]} ${r[2] ?? r[4] ?? "m"}`) : null;
+    const start = /\b(start|begin|ready (?:for|to)|set up|line up)\b.*\brace\b/.test(t), r = /^(how|what|why|when|should|can|do|does)\b/.test(t) ? null : t.match(RACE), n = r ? length(`${r[1] ?? r[3]} ${r[2] ?? r[4] ?? "m"}`) : null;
     if (n) { this.race = n; if (!start) return { say: `Your race is ${n} metres.` }; }
+    if (start && racing) return { say: "You're already racing." };
     if (start) { if (ready === "course" || this.race) return { start: true }; this.wait = { race: true, start: true }; return { say: "How long is the race?" }; }
     if (was?.race && !planFrom(text)) { const v = length(t); if (v) { this.race = v; return was.start ? { start: true } : { say: `Your race is ${v} metres.` }; } }
     if (was?.item) { const p = place(t) ?? (length(t) ? { at: "start", n: length(t), unit: "m" } : null); if (p && !actIn(t)) return { say: this.add([{ ...was.item, ...p }]) }; }
     const list = planFrom(text); if (!list) return null;
-    const open = list.find(i => !i.at), good = list.filter(i => i.at), say = good.length ? this.add(good) : ""; if (open) { this.wait = { item: open }; return { say: `${say} When should I say it?`.trim() }; }
-    if (!this.race && !ready && good.some(i => i.at !== "start") && !say.startsWith("That")) { this.wait = { race: true }; return { say: `${say} How long is the race?` }; }
+    const open = list.find(i => !i.at), good = list.filter(i => i.at), say = good.length ? this.add(good) : ""; if (open && racing) return { now: open, say }; if (open) { this.wait = { item: open }; return { say: `${say} When should I say it?`.trim() }; }
+    if (!this.race && !ready && !say.startsWith("That")) { this.wait = { race: true }; return { say: `${say} How long is the race?` }; }
     return { say };
   }
 
@@ -119,6 +120,8 @@ export class RacePlan {
     }
     return null;
   }
+  /** Said mid-race with no place: call it straight away. */
+  now(i, targets) { return { text: ACTS[i.act].call(i, targets), item: i }; }
   fire(i, targets) { this.done.add(i); return { text: ACTS[i.act].call(i, targets), item: i }; }
   /** The next call that's due within so many metres, seconds or strokes. */
   soon(race, ahead) { if (!race || race.key !== this.key) return null; const late = this.lateness(race); return this.items.find(i => { if (this.done.has(i)) return false; const x = late(i); return x !== null && x < 0 && x + ahead[i.unit ?? "m"] >= 0; }) ?? null; }

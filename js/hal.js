@@ -201,7 +201,7 @@ export function motivate({ strokes, remaining, split, dist }) {
 
 const U = { zero: 0, oh: 0, o: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, a: 1, an: 1, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60 };
 export function toNumber(text) {
-  text = text.toLowerCase().replace(/-/g, " ").replace(/,/g, "").trim();
+  text = text.toLowerCase().replace(/-/g, " ").replace(/,/g, "").trim().replace(/^an? (?=\S)(?!hundred|thousand|k\b)/, "");      // "a 2k" is 2,000, not one more
   let m = text.match(/^(\d+(?:\.\d+)?)\s*(k)?$/); if (m) return +m[1] * (m[2] ? 1000 : 1);
   let total = 0, cur = 0, any = false;
   for (const w of text.split(/\s+/)) {
@@ -244,8 +244,8 @@ export function parse(text) {
   if (m) { const n = toNumber(m[1]); if (n >= 12 && n <= 50) return { name: "set_rate", n }; }
   m = t.match(/\b(?:split|pace)(?: of| to)? ([\w: .]+)$/);
   if (m) { const n = parseSplit(m[1]); if (n) return { name: "set_split", n }; }
-  m = t.match(new RegExp(`${NUM}(metres|meters|metre|meter|m|k)\\b`));
-  if (m && (/piece|go|start|row/.test(t) || m[2] === "k")) { const n = toNumber(m[1]) * (m[2] === "k" ? 1000 : 1); if (n >= 50) return { name: "piece", kind: "distance", amount: n }; }
+  m = t.match(new RegExp(`${NUM}(metres|meters|metre|meter|m|k)\\b`)); const asks = /^(how|what|why|when|should)\b/.test(t);      // "how should I pace a 2k?" isn't a request to start one
+  if (m && !asks && (/piece|go|start|row/.test(t) || m[2] === "k")) { const n = toNumber(m[1]) * (m[2] === "k" ? 1000 : 1); if (n >= 50) return { name: "piece", kind: "distance", amount: n }; }
   m = t.match(new RegExp(`${NUM}(minutes?|mins?|seconds?|secs?)\\b`));
   if (m && /piece|go|start|\bon\b/.test(t)) { const n = toNumber(m[1]) * (m[2].startsWith("min") ? 60 : 1); if (n >= 10) return { name: "piece", kind: "time", amount: n }; }
   m = t.match(new RegExp(`${NUM}strokes?\\b`));
