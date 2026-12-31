@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Navigator, Heading, demoCourse, inOrder, project, unproject, steer } from "../js/course.js";
+import { Navigator, Heading, demoCourse, inOrder, markBuoy, addFound, project, unproject, steer } from "../js/course.js";
 import { readPose, readStroke, upInView } from "../js/body.js";
 import { Simulator } from "../js/signal.js";
 import { Session } from "../js/session.js";
@@ -48,9 +48,9 @@ function race({ noise = 0, course, cfg = {} } = {}) {
 for (const noise of [0, 3]) test(`a whole race, GPS off by ${noise} m`, () => {
   const { s, lines, flashes } = race({ noise }), said = lines.map(l => l.text);
   assert.ok(s.nav.done, "finished"); assert.equal(s.nav.runs.length, 1); assert.equal(s.nav.runs[0].legs.length, 3);
-  assert.deepEqual(flashes.map(f => f.text), ["3", "2", "1", "TURN", "3", "2", "1", "TURN", "3", "2", "1", "TURN"]);
+  assert.deepEqual(flashes.map(f => f.text), ["3", "2", "1", "PASS", "3", "2", "1", "PASS", "3", "2", "1", "TURN"]);          // two slalom buoys, then the one to turn round
   for (const f of flashes) if (f.text === "TURN") assert.ok(f.true < 5 + 2 * noise + 2, `turn called ${f.true.toFixed(1)} m out`);
-  assert.equal(said.filter(x => x === "Turn. Turn. Turn.").length, 3); assert.ok(said.some(x => /Now for the finish/.test(x))); assert.ok(said.some(x => /^Finished/.test(x)));
+  assert.equal(said.filter(x => x === "Turn. Turn. Turn.").length, 1); assert.ok(said.some(x => /Now for the finish/.test(x))); assert.ok(said.some(x => /^Finished/.test(x)));
 });
 test("the unit's course talk is saved with the row", () => { const { s } = race(); const r = s.record(); assert.equal(r.runs.length, 1); assert.equal(r.course.buoys.length, 3); });
 test("marking and voice", () => {
@@ -58,6 +58,25 @@ test("marking and voice", () => {
   assert.equal(parse("go again").name, "again"); assert.equal(parse("easy there").name, "stop");
   const s = new Session(0, {}); s.tick(1); assert.equal(s.mark("buoy"), null);
   s.fix({ t: 1, ...at, speed: 0, acc: 4 }); s.mark("buoy"); assert.equal(s.cfg.course.buoys.length, 1);
+});
+
+test("untyped buoys are still called as turns", () => {
+  const c = demoCourse(at); for (const b of c.buoys) delete b.type; const { flashes } = race({ course: c }); assert.equal(flashes.filter(f => f.text === "TURN").length, 3);
+});
+test("slalom buoys come before the turn, wherever the start is", () => {
+  const a = { ...put(0, 85), type: "slalom" }, b = { ...put(0, 170), type: "slalom" }, c = { ...put(0, 250), type: "turn" };
+  assert.deepEqual(inOrder({ buoys: [c, b, a], finish: put(0, 0) }), [a, b, c]); assert.deepEqual(inOrder({ buoys: [a, c, b], finish: put(0, 260) }), [b, a, c]);
+});
+test("buoys placed from the beach are steered to, but never timed", () => {
+  const c = demoCourse(at), q = project(at); c.buoys = c.buoys.map((b, i) => { const [x, y] = q(b); return { ...b, ...put(x + [9, -10, 8][i], y + [-8, 9, 10][i]), est: true, acc: 14 }; });
+  const { s, lines, flashes } = race({ course: c }), said = lines.map(l => l.text); assert.ok(s.nav.done, "finished"); assert.equal(flashes.length, 0); assert.ok(!said.some(x => /^Turn\. |^(One|Two|Three)\.$/.test(x))); assert.equal(said.filter(x => /metres to the buoy\. Trust your eyes\./.test(x)).length, 3);
+});
+test("marking from the boat confirms a beach buoy, then averages", () => {
+  const e = { ...put(0, 250), type: "turn", side: "stroke", est: true, acc: 12, seen: 1 }, far = { ...put(0, 85), type: "slalom", est: true, acc: 9, seen: 1 }, c = { id: "x", name: "Boscombe", buoys: [far, e], finish: null };
+  const a = markBuoy(c, { ...put(6, 240), acc: 4 }, 5); assert.equal(a.was, e); assert.equal(a.course.buoys.length, 2); assert.equal(a.buoy.type, "turn"); assert.equal(a.buoy.side, "stroke"); assert.equal(a.buoy.est, undefined); assert.equal(a.buoy.seen, 5); assert.equal(a.course.name, "Boscombe"); assert.equal(c.buoys[1], e, "the old course is left alone, so Undo works");
+  const b = markBuoy(a.course, { ...put(2, 240), acc: 4 }), p = project(at)(b.buoy); assert.ok(Math.abs(p[0] - 4) < 0.1 && Math.abs(p[1] - 240) < 0.1, `${p}`); assert.equal(markBuoy(b.course, { ...put(60, 170), acc: 4 }).course.buoys.length, 3);
+  const again = addFound(b.course, [{ ...put(9, 246), acc: 11, type: "turn" }, { ...put(0, 90), acc: 8, type: "slalom" }], 9); assert.ok(!again.buoys[0].est); assert.ok(again.buoys[1].est); assert.equal(again.buoys.length, 2);
+  const s = new Session(0, { course: structuredClone(c) }), held = s.nav.marks.find(m => m.type === "turn"); s.tick(1); s.fix({ t: 1, ...put(4, 246), speed: 0, acc: 4 }); s.mark("buoy"); assert.equal(s.cfg.course.buoys.length, 2); assert.ok(!held.est, "steering uses it straight away");
 });
 
 // ---- camera: a stick figure rowing, seen from any angle

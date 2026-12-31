@@ -40,7 +40,7 @@ export class Chart {
     el.addEventListener("click", () => { const t = tap; tap = null; if (t) onTap?.(...t); });                  // waits for the click, or it would land on whatever the tap opened
     el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up); el.addEventListener("wheel", e => { e.preventDefault(); this.zoom(-e.deltaY / 300, ...spot(e)); }, { passive: false });
   }
-  /** marks: [{lat, lon, finish, label, done, next}] · me: {lat, lon, heading, acc} · trail: [{lat, lon}] */
+  /** marks: [{lat, lon, finish, label, done, next, type, est, acc, loose}]. est with acc draws how far out it may be; loose ones are left off the line · me: {lat, lon, heading, acc} · trail: [{lat, lon}] */
   set(marks, me, trail = []) { this.marks = marks; this.me = me; this.trail = trail; this.draw(); }
   draw() {
     const W = this.el.clientWidth, H = this.el.clientHeight; if (!W || !H) return;
@@ -52,9 +52,9 @@ export class Chart {
       t.style.cssText = `width:${(size + 0.5).toFixed(1)}px;height:${(size + 0.5).toFixed(1)}px;transform:translate(${((x - x0) * size).toFixed(1)}px,${((y - y0) * size).toFixed(1)}px)`;
     }
     for (const [k, t] of this.tiles) if (!keep.has(k)) { t.remove(); this.tiles.delete(k); }
-    const P = p => this.px(p).map(v => v.toFixed(1)), path = a => a.map((p, i) => `${i ? "L" : "M"}${P(p)}`).join(""), order = [...this.marks].sort((a, b) => (a.finish ? 1 : 0) - (b.finish ? 1 : 0)), fin = this.marks.find(m => m.finish);
+    const P = p => this.px(p).map(v => v.toFixed(1)), path = a => a.map((p, i) => `${i ? "L" : "M"}${P(p)}`).join(""), order = this.marks.filter(m => !m.loose).sort((a, b) => (a.finish ? 1 : 0) - (b.finish ? 1 : 0)), fin = this.marks.find(m => m.finish);
     let o = order.length > 1 || fin ? `<path d="${path([...(fin ? [fin] : []), ...order])}" class="leg"/>` : ""; if (this.trail?.length > 1) o += `<path d="${path(this.trail)}" class="trail"/>`;
-    for (const m of this.marks) { const [x, y] = P(m); o += `<g transform="translate(${x} ${y})" class="mark${m.finish ? " fin" : ""}${m.done ? " done" : ""}${m.next ? " next" : ""}">${m.finish ? '<rect x="-17" y="-17" width="34" height="34" rx="9"/><path d="M-6 9V-9H7L4-4.500 7 0H-6"/>' : `<circle r="17"/><text y="6.500">${m.label ?? ""}</text>`}</g>`; }
+    for (const m of this.marks) { const [x, y] = P(m), near = m.est && m.acc ? m.acc / (156543.034 * Math.cos(m.lat * rad) / 2 ** this.z) : 0; if (near > 17) o += `<circle cx="${x}" cy="${y}" r="${Math.min(600, near).toFixed(1)}" class="doubt"/>`; o += `<g transform="translate(${x} ${y})" class="mark${m.finish ? " fin" : ""}${m.done ? " done" : ""}${m.next ? " next" : ""}">${m.finish ? '<rect x="-17" y="-17" width="34" height="34" rx="9"/><path d="M-6 9V-9H7L4-4.500 7 0H-6"/>' : `${m.type === "turn" ? '<circle r="23" class="ring"/>' : ""}<circle r="17"/><text y="6.500">${m.label ?? ""}</text>`}</g>`; }
     if (this.me) { const [x, y] = P(this.me), m = 156543.034 * Math.cos(this.me.lat * rad) / 2 ** this.z, h = this.me.heading; o += `<g transform="translate(${x} ${y})" class="me">${this.me.acc ? `<circle class="acc" r="${Math.min(400, this.me.acc / m).toFixed(1)}"/>` : ""}${h == null ? '<circle r="9"/>' : `<path transform="rotate(${h.toFixed(0)})" d="M0-19 11 13 0 7-11 13Z"/>`}</g>`; }
     this.svg.setAttribute("viewBox", `0 0 ${W} ${H}`); this.svg.innerHTML = o;
   }

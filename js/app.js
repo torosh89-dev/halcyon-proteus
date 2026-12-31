@@ -9,7 +9,8 @@ import "./play.js";
 import { playIntro, skipIntro } from "./intro.js";
 import { Chart } from "./map.js";
 import { camera as cam } from "./camera.js";
-import { inOrder, demoCourse, steer, unproject } from "./course.js";
+import { inOrder, demoCourse, steer, unproject, markBuoy, addFound } from "./course.js";
+import { beachScreen } from "./beach.js";
 
 const { settings: cfg, keep } = S, { fmtSplit, fmtTime } = H;
 const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
@@ -97,7 +98,7 @@ const TABS = {
   row() {
     const w = cfg.workout, real = sessions.filter(s => s.source !== "sim"), days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; });
     const m = days.map(d => real.filter(s => dayKey(s.date) === dayKey(d)).reduce((a, s) => a + s.dist, 0)), top = Math.max(...m, 1), sum = m.reduce((a, b) => a + b, 0);
-    const beach = cfg.mode === "beach", nb = cfg.course.buoys.length, what = nb ? `${nb} ${nb === 1 ? "buoy" : "buoys"}` : "Beach sprint", how = !nb ? "Mark the turning buoys to start" : cfg.course.finish ? "and the finish are marked" : "marked. No finish yet";
+    const beach = cfg.mode === "beach", nb = cfg.course.buoys.length, rough = cfg.course.buoys.filter(b => b.est).length, what = nb ? cfg.course.name ? esc(cfg.course.name) : `${nb} ${nb === 1 ? "buoy" : "buoys"}` : "Beach sprint", how = !nb ? "Mark the buoys to start" : `${cfg.course.name ? `${nb} ${nb === 1 ? "buoy" : "buoys"}, ` : ""}${rough ? `${rough} to confirm from the boat` : cfg.course.finish ? "and the finish are marked" : "marked. No finish yet"}`.replace("buoys, and the", "buoys and the").replace("buoy, and the", "buoy and the");
     const ios = /iPhone|iPad/.test(navigator.userAgent), app = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
     view.innerHTML = `<header class="brand"><h1 aria-label="Proteus by Halcyon">${art("word")}${art("by")}</h1><button data-a="sim">Simulated row</button></header>
       ${figure("bird", 1)}
@@ -137,7 +138,7 @@ const TABS = {
       <h2>Beach sprint</h2><div class="group">${sw("arrow", "Big red arrow", "Points to the next buoy, then the finish")}${seg("turnAt", "Call the turn<small>Metres from the buoy</small>", [[3, "3"], [5, "5"], [8, "8"], [12, "12"]])}${seg("cox", "Phone faces", [[0, "Rower"], [1, "Cox"]])}</div>
       <h2>Opening</h2><div class="group">${sw("intro", "Logo intro", "Plays each time you open the app")}<button class="item" data-a="intro"><span><b>Play it now</b><small>With sound</small></span><span class="mute" aria-hidden="true">›</span></button></div>
       <h2>Mounting your phone</h2><p class="mute">Fix it firmly to the boat, at any angle, in a waterproof case. Stroke rate comes from the boat's movement, so a loose phone or a pocket gives poor readings. Hal finds the bow direction in your first few strokes.</p>
-      <h2>Good to know</h2><p class="mute">Keep the app open while you row: iPhones stop GPS for web apps when the screen locks, so Proteus keeps the screen on. With the camera off, Hal coaches rate, split, rhythm and slide control. Turn it on to add body technique. The picture is studied on this phone and never leaves it.</p><p class="mute" style="margin-top:10px">The course map loads from OpenStreetMap, which sees the area you look at. Your sessions, films and marked courses stay on this phone. Export the ones you want to keep from the Log.</p>`;
+      <h2>Good to know</h2><p class="mute">Keep the app open while you row: iPhones stop GPS for web apps when the screen locks, so Proteus keeps the screen on. With the camera off, Hal coaches rate, split, rhythm and slide control. Turn it on to add body technique. The picture is studied on this phone and never leaves it.</p><p class="mute" style="margin-top:10px">The course map loads from OpenStreetMap, which sees the area you look at. Your sessions, films and marked courses stay on this phone, and pictures taken to find buoys are studied here and not kept. Export the ones you want to keep from the Log.</p>`;
   },
 };
 const reply = a => { $("#ans").innerHTML = `<div class="ans">${(a ?? ["I don't know that one. Try the catch, the slide, rate, breathing or boat check."]).map(x => `<p>${esc(x)}</p>`).join("")}</div>`; };
@@ -188,35 +189,49 @@ function builder() {
 const page = $("#course");
 /** Where the phone is now: averaged over a few seconds when it's nearly still, which steadies GPS. */
 function here() {
-  if (!fresh()) return null; const r = (gps.recent ?? []).filter(f => gps.fix.t - f.t < 3.5), still = r.length > 1 && r.every(f => (f.speed ?? 0) < 0.8); if (!still) return { lat: gps.fix.lat, lon: gps.fix.lon };
-  const w = r.map(f => 1 / Math.max(f.acc, 2) ** 2), t = w.reduce((a, b) => a + b, 0); return { lat: r.reduce((a, f, i) => a + f.lat * w[i], 0) / t, lon: r.reduce((a, f, i) => a + f.lon * w[i], 0) / t };
+  if (!fresh()) return null; const r = (gps.recent ?? []).filter(f => gps.fix.t - f.t < 3.5), still = r.length > 1 && r.every(f => (f.speed ?? 0) < 0.8); if (!still) return { lat: gps.fix.lat, lon: gps.fix.lon, acc: gps.fix.acc };
+  const w = r.map(f => 1 / Math.max(f.acc, 2) ** 2), t = w.reduce((a, b) => a + b, 0); return { lat: r.reduce((a, f, i) => a + f.lat * w[i], 0) / t, lon: r.reduce((a, f, i) => a + f.lon * w[i], 0) / t, acc: gps.fix.acc };
 }
 function courseScreen() {
   let what = "buoy", undo = []; const c = () => cfg.course, ways = () => inOrder(c()); let chart;
   const save = next => { undo.push(structuredClone(c())); keep({ course: next }); show(); }, add = (p, w = what) => save(w === "finish" ? { ...c(), finish: p } : { ...c(), buoys: [...c().buoys, p] });
-  page.innerHTML = `<header><button class="back" data-c="done">‹ Done</button><h2>Course</h2><button data-c="undo">Undo</button></header><div class="hold"><div id="c-map"></div><div class="zoom"><button data-c="in" aria-label="Zoom in">+</button><button data-c="out" aria-label="Zoom out">−</button><button data-c="me" aria-label="Go to where I am">${svg('<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>')}</button></div></div>
-    <footer><div class="seg"><button data-c="buoy">Tap adds a buoy</button><button data-c="finish">Tap sets the finish</button></div><p class="mute" id="c-say" aria-live="polite"></p><button class="btn go" data-c="boat">Mark from the boat</button></footer>`;
+  page.innerHTML = `<header><button class="back" data-c="done">‹ Done</button><h2><button class="name" data-c="courses" aria-label="Change beach"><span id="c-title"></span> ▾</button></h2><button data-c="undo">Undo</button></header><div class="hold"><div id="c-map"></div><div class="zoom"><button data-c="in" aria-label="Zoom in">+</button><button data-c="out" aria-label="Zoom out">−</button><button data-c="me" aria-label="Go to where I am">${svg('<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>')}</button></div></div>
+    <footer><div class="seg"><button data-c="buoy">Tap adds a buoy</button><button data-c="finish">Tap sets the finish</button></div><p class="mute" id="c-say" aria-live="polite"></p><div class="row"><button class="btn" data-c="beach">From the beach</button><button class="btn" data-c="boat">From the boat</button></div></footer>`;
   page.hidden = false; watchGPS();
   const show = () => {
-    const o = ways(), n = o.length; chart.set([...o.map((b, i) => ({ ...b, label: i + 1 })), ...(c().finish ? [{ ...c().finish, finish: true }] : [])], fresh() ? { ...gps.fix, heading: null } : null); $$("[data-c=buoy],[data-c=finish]", page).forEach(b => b.setAttribute("aria-pressed", b.dataset.c === what)); $("[data-c=undo]", page).disabled = !undo.length;
-    $("#c-say").textContent = !n ? "Tap the map where the first turning buoy is." : !c().finish ? `${n} ${n === 1 ? "buoy" : "buoys"}. Now set the finish.` : `${n} ${n === 1 ? "buoy" : "buoys"} and a finish. Tap a mark to change it.`;
+    const o = ways(), n = o.length; chart.set([...o.map((b, i) => ({ ...b, label: i + 1 })), ...(c().finish ? [{ ...c().finish, finish: true }] : [])], fresh() ? { ...gps.fix, heading: null } : null); $$("[data-c=buoy],[data-c=finish]", page).forEach(b => b.setAttribute("aria-pressed", b.dataset.c === what)); $("[data-c=undo]", page).disabled = !undo.length; $("#c-title").textContent = S.courseName(c()); const rough = o.filter(b => b.est).length;
+    $("#c-say").textContent = !n ? "Tap the map where the first buoy is." : !c().finish ? `${n} ${n === 1 ? "buoy" : "buoys"}. Now set the finish.` : rough ? `${rough} placed from the beach. Confirm from the boat to turn on the turn calls.` : `${n} ${n === 1 ? "buoy" : "buoys"} and a finish. Tap a mark to change it.`;
   };
   chart = new Chart($("#c-map"), { onTap: (p, i) => { const o = ways(); if (i < 0) add(p); else markSheet(i < o.length ? o[i] : null, i, save); } });
-  const all = [...c().buoys, ...(c().finish ? [c().finish] : [])]; let found = all.length > 0; if (all.length > 1) chart.fit(all); else if (all.length) chart.look(all[0], 17); else if (fresh()) { chart.look(gps.fix, 17); found = true; }
+  const all = [...c().buoys, ...(c().finish ? [c().finish] : [])]; let found = all.length > 0; const frame = () => { const a = [...c().buoys, ...(c().finish ? [c().finish] : [])]; if (a.length > 1) chart.fit(a); else if (a.length) chart.look(a[0], 17); else if (fresh()) chart.look(gps.fix, 17); show(); }; if (all.length > 1) chart.fit(all); else if (all.length) chart.look(all[0], 17); else if (fresh()) { chart.look(gps.fix, 17); found = true; }
   gps.onfix = () => { if (!found) { found = true; chart.look(gps.fix, 17); } show(); }; show();
   page.onclick = e => {
     const k = e.target.closest("[data-c]")?.dataset.c; if (!k) return;
     if (k === "done") { gps.onfix = null; chart.stop(); page.hidden = true; page.innerHTML = ""; render(); } if (k === "undo" && undo.length) { keep({ course: undo.pop() }); show(); }
     if (k === "buoy" || k === "finish") { what = k; show(); } if (k === "in") chart.zoom(1); if (k === "out") chart.zoom(-1);
-    if (k === "me") fresh() ? chart.look(gps.fix, Math.max(chart.z, 17)) : toast(gps.err ?? "Looking for GPS."); if (k === "boat") fromBoat(add, () => { undo.length && keep({ course: undo.pop() }); show(); }, () => { const a = [...c().buoys, ...(c().finish ? [c().finish] : [])]; if (a.length) chart.fit(a); show(); });
+    if (k === "me") fresh() ? chart.look(gps.fix, Math.max(chart.z, 17)) : toast(gps.err ?? "Looking for GPS."); if (k === "courses") coursesSheet(() => { undo = []; frame(); });
+    if (k === "beach") { askMotion(); keepAwake(); beachScreen(page, { here: () => here() ?? (gps.fix && clock() - gps.fix.t < 15 ? gps.fix : null), gps, gpsText, toast, openSheet, sheet, draft: cfg.shoot, keepDraft: shoot => keep({ shoot }), save: found => { save(addFound(c(), found)); toast("Buoys saved. Row past each one and mark it from the boat to confirm it."); }, close: () => { wake?.release?.().catch(() => {}); frame(); } }); }
+    if (k === "boat") fromBoat((p, w) => { if (w === "finish") { add(p, w); return "Finish marked"; } const r = markBuoy(c(), p); save(r.course); return r.was ? "Buoy confirmed" : `Buoy ${r.course.buoys.length} marked`; }, () => { undo.length && keep({ course: undo.pop() }); show(); }, () => { const a = [...c().buoys, ...(c().finish ? [c().finish] : [])]; if (a.length) chart.fit(a); show(); });
   };
 }
 function markSheet(b, i, save) {
-  const c = cfg.course; openSheet(b ? `Buoy ${i + 1}` : "Finish", `${b ? `<p class="mute">Which way do you turn here?</p><div class="seg" style="margin-top:10px">${[["", "Work it out"], ["stroke", "Stroke side"], ["bow", "Bow side"]].map(([v, l]) => `<button data-side="${v}" aria-pressed="${(b.side ?? "") === v}">${l}</button>`).join("")}</div><p class="mute small" style="margin-top:10px">Stroke side is the rower's right, bow side the rower's left. For a turn straight back home, set it here.</p>` : ""}<button class="btn danger" data-rm style="margin-top:14px">Remove ${b ? "buoy" : "finish"}</button>`, "Done");
+  const c = cfg.course; openSheet(b ? `Buoy ${i + 1}` : "Finish", `${b ? `<div class="seg"><button data-type="turn" aria-pressed="${b.type === "turn"}">Turning buoy</button><button data-type="slalom" aria-pressed="${b.type === "slalom"}">Slalom buoy</button></div><p class="mute small" style="margin:10px 0 18px">Hal counts you in to both, but only calls TURN at a turning buoy.${b.est ? ` This one was placed from the beach, within about ${b.acc} m. Mark it from the boat to turn the calls on.` : b.seen ? ` Confirmed ${new Date(b.seen).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.` : ""}</p><p class="mute">Which way do you turn here?</p><div class="seg" style="margin-top:10px">${[["", "Work it out"], ["stroke", "Stroke side"], ["bow", "Bow side"]].map(([v, l]) => `<button data-side="${v}" aria-pressed="${(b.side ?? "") === v}">${l}</button>`).join("")}</div><p class="mute small" style="margin-top:10px">Stroke side is the rower's right, bow side the rower's left. For a turn straight back home, set it here.</p>` : ""}<button class="btn danger" data-rm style="margin-top:14px">Remove ${b ? "buoy" : "finish"}</button>`, "Done");
   sheet.onclick = e => {
     const s = e.target.closest("[data-side]")?.dataset.side;
-    if (s !== undefined) { save({ ...c, buoys: c.buoys.map(x => x === b ? { lat: x.lat, lon: x.lon, ...(s && { side: s }) } : x) }); sheet.close(); }
+    if (s !== undefined) { save({ ...c, buoys: c.buoys.map(x => { if (x !== b) return x; const { side, ...rest } = x; return { ...rest, ...(s && { side: s }) }; }) }); sheet.close(); }
+    const type = e.target.closest("[data-type]")?.dataset.type; if (type) { save({ ...c, buoys: c.buoys.map(x => x === b ? { ...x, type } : x) }); sheet.close(); }
     if (e.target.closest("[data-rm]")) { save(b ? { ...c, buoys: c.buoys.filter(x => x !== b) } : { ...c, finish: null }); sheet.close(); }
+  };
+}
+/** Every beach you've marked: switch, name, add or remove one. */
+function coursesSheet(changed) {
+  const c = cfg.course, list = cfg.courses, about = x => { const n = x.buoys.length, d = Math.max(0, ...x.buoys.map(b => b.seen ?? 0)); return `${n} ${n === 1 ? "buoy" : "buoys"}${d ? `, last checked ${new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : ""}`; };
+  openSheet("Your beaches", `<form class="ask" style="margin:0 0 16px"><input id="c-name" value="${esc(c.name ?? "")}" placeholder="Name this beach" maxlength="30" autocomplete="off" enterkeyhint="done" aria-label="Name of this beach"><button>Save</button></form>
+    ${list.length ? `<div class="group">${list.map(x => `<button class="item" data-id="${esc(x.id)}" ${x.id === c.id ? 'aria-current="true"' : ""}><span><b>${esc(S.courseName(x))}</b><small>${about(x)}</small></span><span class="mute">${x.id === c.id ? "In use" : "Use"}</span></button>`).join("")}</div>` : ""}<button class="btn" data-new style="margin-top:14px">New beach</button>${list.some(x => x.id === c.id) ? `<button class="btn danger" data-drop>Delete ${esc(S.courseName(c))}</button>` : ""}`, "Done");
+  const go = () => { sheet.close(); changed(); }; $(".ask", sheet).onsubmit = e => { e.preventDefault(); keep({ course: { ...cfg.course, name: $("#c-name").value.trim() } }); go(); };
+  sheet.onclick = e => {
+    const id = e.target.closest("[data-id]")?.dataset.id; if (id) { keep({ course: cfg.courses.find(x => x.id === id) }); go(); } if (e.target.closest("[data-new]")) { keep({ course: S.blankCourse() }); go(); }
+    const d = e.target.closest("[data-drop]"); if (d) { if (!d.dataset.ask) { d.dataset.ask = 1; d.textContent = "Tap again to delete it"; } else { S.dropCourse(c.id); go(); } }
   };
 }
 /** Marking on the water without looking: double-tap anywhere for a buoy, hold for the finish. */
@@ -224,7 +239,7 @@ function fromBoat(add, undo, done) {
   if (cfg.voice) V.unlock(); keepAwake(); const el = document.createElement("div"); el.className = "boat"; let last = 0, hold;
   el.innerHTML = `<div class="pad"><p class="lab"><span id="b-gps"></span><span id="b-n"></span></p><div><p class="big">Double-tap when you're beside a buoy</p><p>Press and hold for the finish.</p></div><p id="b-say" aria-live="polite"></p></div><footer class="row"><button class="btn" data-b="undo">Undo</button><button class="btn go" data-b="done">Done</button></footer>`; page.append(el); document.activeElement?.blur?.();
   const show = () => { if (!el.isConnected) return; $("#b-gps").textContent = gpsText(); const c = cfg.course; $("#b-n").textContent = `${c.buoys.length} ${c.buoys.length === 1 ? "buoy" : "buoys"}${c.finish ? ", finish set" : ""}`; };
-  const tick = setInterval(show, 500), pad = $(".pad", el), put = w => { const p = here(); if (!p) { $("#b-say").textContent = gps.err ?? "Still looking for GPS. Try again in a moment."; return speak("GPS is weak.", true); } add(p, w); navigator.vibrate?.(80); el.classList.add("hit"); setTimeout(() => el.classList.remove("hit"), 350); $("#b-say").textContent = w === "finish" ? "Finish marked" : `Buoy ${cfg.course.buoys.length} marked`; speak(w === "finish" ? "Finish marked." : "Buoy marked.", true); show(); };
+  const tick = setInterval(show, 500), pad = $(".pad", el), put = w => { const p = here(); if (!p) { $("#b-say").textContent = gps.err ?? "Still looking for GPS. Try again in a moment."; return speak("GPS is weak.", true); } const told = add(p, w); navigator.vibrate?.(80); el.classList.add("hit"); setTimeout(() => el.classList.remove("hit"), 350); $("#b-say").textContent = told; speak(w === "finish" ? "Finish marked." : "Buoy marked.", true); show(); };
   pad.onpointerdown = e => { e.preventDefault(); clearTimeout(hold); hold = setTimeout(() => { last = 0; hold = null; put("finish"); }, 900); };
   pad.onpointerup = () => { if (!hold) return; clearTimeout(hold); hold = null; const n = performance.now(); if (n - last < 450) { last = 0; put("buoy"); } else last = n; }; pad.onpointercancel = pad.onpointerleave = () => { clearTimeout(hold); hold = null; };
   // A Bluetooth clicker or keyboard works too. Volume keys only arrive here on browsers that share them; iPhones don't.
@@ -360,7 +375,7 @@ function paint() {
 
 /** The beach sprint screens: arrow, map, and the full-screen turn calls. */
 function paintCourse(s) {
-  const n = s.nav; if (!n) return; const v = n.view, f = s.paused ? null : n.flash, al = $("#l-alarm", box), ah = !f ? "" : f.kind === "count" ? f.text : `TURN${f.side ? `<small>${f.side} side, your ${n.hand(f.side)}</small>` : ""}`;
+  const n = s.nav; if (!n) return; const v = n.view, f = s.paused ? null : n.flash, al = $("#l-alarm", box), ah = !f ? "" : f.kind === "count" ? f.text : `${f.text}${f.side ? `<small>${f.kind === "pass" ? "then turn to " : ""}${f.side} side, your ${n.hand(f.side)}</small>` : ""}`;
   if (live.alarm !== ah) { live.alarm = ah; al.hidden = !f; al.className = `alarm ${f?.kind ?? ""}`; al.innerHTML = ah; }
   const el = $("#l-course", box), marks = n.marks, run = n.runs.at(-1), split = splitOf(s.speed), rate = Number.isFinite(s.liveRate) ? Math.round(s.liveRate) : "--"; let k;
   if (n.done) k = "done"; else if (!v) k = "wait"; else k = cfg.arrow && v.arrow !== null ? "arrow" : "far";
@@ -371,7 +386,7 @@ function paintCourse(s) {
       : k === "wait" ? `${head}<p class="big">Looking for GPS</p>${two}` : `${head}${k === "arrow" ? `<svg class="arrow" viewBox="-50 -50 100 100" role="img" aria-label="Direction to steer"><path id="c-arrow" d="M0-46 36 2H15V44H-15V2H-36Z"/></svg>` : ""}<div class="dist"><span class="val" id="c-dist"></span><p class="advice" id="c-adv"></p></div>${two}`;
   }
   const buoys = marks.filter(m => m !== s.cfg.course.finish).length;
-  put("#c-name", n.done ? `Run ${n.runs.length}` : n.isFinish ? "To the finish" : `Buoy ${n.i + 1} of ${buoys}`); put("#c-time", n.t0 === null ? "Starts when you move" : fmtTime(v?.time ?? 0)); put("#c-split", fmtSplit(split)); put("#c-rate", String(rate));
+  put("#c-name", n.done ? `Run ${n.runs.length}` : n.isFinish ? "To the finish" : `${{ turn: "Turning buoy", slalom: "Slalom buoy" }[n.target?.type] ?? "Buoy"} ${n.i + 1} of ${buoys}${n.rough ? ", estimate" : ""}`); put("#c-time", n.t0 === null ? "Starts when you move" : fmtTime(v?.time ?? 0)); put("#c-split", fmtSplit(split)); put("#c-rate", String(rate));
   if (n.done) { const h = `<div><span>Time</span><b>${(run.time).toFixed(1)} s</b></div>${run.legs.map((t, i) => `<div><span>${i < buoys ? `Buoy ${i + 1}` : "Finish"}</span><b>${t.toFixed(1)} s</b></div>`).join("")}${run.legs.length ? `<div><span>Last leg</span><b>${(run.time - run.legs.at(-1)).toFixed(1)} s</b></div>` : ""}`; put("#c-run", fmtTime(run.time)); if (live.legsH !== h) { live.legsH = h; $("#c-legs", box).innerHTML = h.replace(/^<div>.*?<\/div>/, ""); } }
   else if (v?.dist != null) {
     const d = `${Math.round(v.dist)} m`; put("#c-dist", d); put("#c-adv", v.advice);

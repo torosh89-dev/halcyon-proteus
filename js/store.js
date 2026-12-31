@@ -27,9 +27,16 @@ export const saveLive = s => run("live", "readwrite", o => o.put(s, "now"));
 export const readLive = () => run("live", "readonly", o => o.get("now"));
 export const clearLive = () => run("live", "readwrite", o => o.delete("now"));
 
-const DEFAULTS = { theme: "day", voice: true, intro: true, chat: "normal", callEvery: 30, window: 3, autoExplain: true, rate: 0, split: 0, fields: ["dist", "time", "dps", "ratio"], workout: null, custom: null, gps: false, tip: false, mode: "row", course: { buoys: [], finish: null }, arrow: true, turnAt: 5, cox: false, camera: false, film: true, lens: "user" };
+const DEFAULTS = { theme: "day", voice: true, intro: true, chat: "normal", callEvery: 30, window: 3, autoExplain: true, rate: 0, split: 0, fields: ["dist", "time", "dps", "ratio"], workout: null, custom: null, gps: false, tip: false, mode: "row", course: { buoys: [], finish: null }, courses: [], arrow: true, turnAt: 5, cox: false, camera: false, film: true, lens: "user" };
 export const settings = (() => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("proteus") || "{}") }; } catch { return { ...DEFAULTS }; } })();
-export const keep = patch => { Object.assign(settings, patch); try { localStorage.setItem("proteus", JSON.stringify(settings)); } catch { /* private mode */ } };
+/** Every marked course is kept by name. The one in use is settings.course; keeping it updates its place in the list. */
+export const blankCourse = (name = "") => ({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name, buoys: [], finish: null });
+export const courseName = c => c.name || "My beach";
+const marked = c => c.buoys.length || c.finish || c.name;
+export const dropCourse = id => { const courses = settings.courses.filter(c => c.id !== id); keep({ courses }); if (settings.course.id === id) keep({ course: courses[0] ?? blankCourse() }); };
+export const keep = patch => { if (patch.course) { const c = patch.course.id ? patch.course : { ...patch.course, id: blankCourse().id }, had = settings.courses.some(x => x.id === c.id); patch = { ...patch, course: c, courses: had ? settings.courses.map(x => x.id === c.id ? c : x) : marked(c) ? [...settings.courses, c] : settings.courses }; } Object.assign(settings, patch); try { localStorage.setItem("proteus", JSON.stringify(settings)); } catch { /* private mode */ } };
+
+if (!settings.course.id && marked(settings.course)) keep({ course: settings.course });       // a course marked before beaches had names
 
 // ---------------------------------------------------------------- export
 

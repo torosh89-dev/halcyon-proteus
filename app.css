@@ -172,8 +172,9 @@ th:first-child,td:first-child{text-align:left}td.best{font-weight:700;text-decor
 .p7{grid-template-rows:minmax(0,1fr) auto;gap:8px}.p7 canvas,.see canvas{width:100%;height:100%;display:block}.p7 .val{font-size:min(12cqw,8cqh)}.p7 .three p{grid-column:1/-1}
 .alarm{position:absolute;inset:0;z-index:1;display:grid;place-content:center;justify-items:center;text-align:center;color:#fff;font-weight:700;line-height:.9;pointer-events:none;font-family:var(--num)}
 .alarm.count{background:#c56200;font-size:min(78cqw,58cqh)}
+.alarm.pass{background:#c56200;font-size:min(34cqw,40cqh)}
 .alarm.turn{background:#c40d0d;font-size:min(34cqw,40cqh);animation:turn .8s steps(1) 3}@keyframes turn{0%{background:#c40d0d}55%{background:#5c0000}}
-.alarm small{font:600 min(7cqw,9cqh)/1.2 var(--font);margin-top:16px}
+.alarm small{font:600 min(7cqw,9cqh)/1.2 var(--font);margin-top:16px}.alarm.pass small{font-size:min(5.4cqw,7cqh)}
 .map{position:relative;overflow:hidden;touch-action:none;background:var(--wash)}.map .tiles{position:absolute;inset:0;filter:grayscale(1) brightness(1.05);mix-blend-mode:multiply}.map .tiles img{position:absolute;left:0;top:0;opacity:0;-webkit-user-select:none;user-select:none;pointer-events:none}.map .tiles .in{opacity:1}
 .night .map .tiles{filter:grayscale(1) invert(1) contrast(.9);mix-blend-mode:screen}
 .over{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.credit{position:absolute;right:0;bottom:0;padding:2px 8px;font-size:12px;color:var(--ink);background:var(--paper);text-decoration:none}
@@ -187,6 +188,15 @@ th:first-child,td:first-child{text-align:left}td.best{font-weight:700;text-decor
 #course footer{padding:14px 20px 12px;display:grid;gap:12px}#course footer p{min-height:24px;text-align:center}
 .boat{position:absolute;inset:0;z-index:1;display:grid;grid-template-rows:minmax(0,1fr) auto;background:var(--paper) url(media/paper.webp) 0 0/384px;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .pad{display:grid;align-content:space-between;padding:20px;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-size:20px}.pad .big{font-size:42px;margin-bottom:12px}.pad>p:last-child{font-size:28px;font-weight:600;min-height:40px}.boat.hit .pad{background:var(--ink);color:var(--paper)}.boat footer{display:flex!important;align-items:center}.boat .btn.go{min-height:52px}
+.mark .ring{fill:none!important;stroke:var(--ink)!important;stroke-width:3}.mark.next .ring{stroke:#d01616!important}.over .doubt{fill:var(--ink);fill-opacity:.08;stroke:var(--ink);stroke-width:2;stroke-dasharray:5 6}
+/* marking from the beach */
+#course h2 .name{font:inherit;min-height:44px;max-width:52cqw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shore{grid-template-rows:auto minmax(0,1fr) auto}.shore .hold{overflow:hidden}.shore canvas{position:absolute;inset:0;width:100%;height:100%;display:block}.shore .fill{height:100%}
+.over-lab{position:absolute;left:12px;right:12px;top:10px;display:flex;justify-content:space-between;pointer-events:none}.over-lab span{padding:3px 12px;border-radius:14px;background:var(--ink);color:var(--paper);font-size:15px;font-weight:500}.over-lab span:empty{display:none}
+#s-zoom{position:absolute;left:0;right:0;bottom:12px;margin:0!important;justify-content:center}#s-zoom .chip{background:var(--paper)}#s-zoom .chip[aria-pressed=true]{background:var(--ink)}
+.shore footer{display:grid!important}.shore .row .btn{padding:0 10px;white-space:nowrap}.shore footer p{font-weight:500;min-height:48px!important}.shore footer p.small{font-weight:400;min-height:0!important}.shore .btn[aria-pressed=true]{background:var(--ink);color:var(--paper)}.shore label.btn{position:relative;cursor:pointer}.shore input[type=file]{position:absolute;opacity:0;width:1px;height:1px}.shore label.btn:focus-within{outline:3px solid var(--ink);outline-offset:3px}
+.link{min-height:44px;color:var(--mute);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;justify-self:center}.found{max-height:26dvh;overflow-y:auto}
+@container app (orientation:landscape){.shore{grid-template:"h h" auto "v f" minmax(0,1fr)/minmax(0,1.7fr) minmax(0,1fr)}.shore>header{grid-area:h}.shore>.hold{grid-area:v}.shore>footer{grid-area:f;align-content:center;overflow-y:auto}.found{max-height:none}}
 .see{height:min(44dvh,360px);margin:12px 0 8px}#film video{width:100%;max-height:60dvh;border-radius:20px;background:var(--ink)}#film .chip{white-space:normal;text-align:left;padding-block:8px}
 @container app (orientation:landscape){.p5{grid-template:"h h" auto "a d" minmax(0,1fr) "a t" auto/1fr 1.1fr}.p5>.lab{grid-area:h}.p5 .arrow{grid-area:a}.p5 .dist{grid-area:d;align-self:center}.p5>.two{grid-area:t}.p5 .dist .val{font-size:min(17cqw,36cqh)}.advice{min-height:0}.p5.far{grid-template:"h" auto "d" minmax(0,1fr) "t" auto/1fr}.p5.done,.p5.wait{grid-template:none}}
 

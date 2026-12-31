@@ -5,11 +5,28 @@ export const project = o => { const k = Math.cos(o.lat * rad); return p => [(p.l
 export const unproject = (o, [x, y]) => ({ lat: o.lat + y / R / rad, lon: o.lon + x / (R * Math.cos(o.lat * rad)) / rad });
 const gap = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]), bearing = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]) / rad;
 
-/** Buoys in the order they're raced: the nearest to the start first, then the nearest to that one. The finish stands in for the start. */
+// A buoy is {lat, lon, type?, side?, est?, acc?, seen?, n?}. type: "turn" (rowed round, then home) or "slalom" (passed on the way out). est: placed from the beach
+// and not yet checked from the boat. acc: metres it may be out. seen: when it was last confirmed (ms). n: how many boat marks it averages.
+
+/** Buoys in the order they're raced: the nearest to the start first, then the nearest to that one, slalom buoys before turning ones. The finish stands in for the start. */
 export function inOrder(course, from = course.finish) {
-  const left = [...course.buoys]; if (!left.length) return left; let at = from ?? left[0]; const q = project(at), out = [];
+  const all = [...course.buoys]; if (!all.length) return all; let at = from ?? all[0]; const q = project(at), out = [], split = all.some(b => b.type === "slalom");
+  for (const left of split ? [all.filter(b => b.type !== "turn"), all.filter(b => b.type === "turn")] : [all])
   while (left.length) { const i = left.reduce((b, p, j) => gap(q(at), q(p)) < gap(q(at), q(left[b])) ? j : b, 0); at = left.splice(i, 1)[0]; out.push(at); }
   return out;
+}
+
+/** Marks a buoy from the boat. Beside one placed from the beach, this confirms it; beside one already confirmed, it averages the two. Otherwise it's a new buoy.
+ *  Returns {course, buoy, was}: was is the buoy it replaced, if any. */
+export function markBuoy(course, p, now = Date.now()) {
+  const q = project(p), here = { lat: p.lat, lon: p.lon, acc: Math.max(3, Math.round(p.acc ?? 5)), seen: now }, near = course.buoys.map(b => ({ b, d: gap([0, 0], q(b)) })).filter(({ b, d }) => d <= (b.est ? Math.min(40, Math.max(15, 2 * b.acc)) : b.seen ? 8 : 0)).sort((x, y) => x.d - y.d)[0], was = near?.b;
+  const { est, acc, seen, n, lat, lon, ...kept } = was ?? {}, k = was && !est ? Math.min(n ?? 1, 9) : 0, buoy = { ...kept, ...here, ...(k && { ...unproject(p, q(was).map(v => v * k / (k + 1))), acc: Math.max(2, Math.round(Math.min(acc ?? 5, here.acc))) }), n: k + 1 };
+  return { course: { ...course, buoys: was ? course.buoys.map(b => b === was ? buoy : b) : [...course.buoys, buoy] }, buoy, was };
+}
+/** Puts buoys found from the beach on a course. One already confirmed from the boat stays where the boat put it, and takes only its type. */
+export function addFound(course, found, now = Date.now()) {
+  const left = course.buoys.filter(b => b.seen && !b.est), buoys = found.map(f => { const q = project(f), i = left.findIndex(b => gap([0, 0], q(b)) <= Math.max(10, f.acc)); if (i >= 0) return { ...left.splice(i, 1)[0], type: f.type }; return { lat: f.lat, lon: f.lon, type: f.type, est: true, acc: Math.max(3, Math.round(f.acc)), seen: now }; });
+  return { ...course, buoys };
 }
 
 /** Works out the boat's heading from the phone's own turning sense, lined up with the GPS track whenever the boat runs straight. */
@@ -40,6 +57,7 @@ export class Navigator {
   get target() { return this.done ? null : this.marks[this.i] ?? null; }
   get isFinish() { return !!this.target && this.target === this.course.finish; }
   get name() { return !this.target ? "Finished" : this.isFinish ? "Finish" : `Buoy ${this.i + 1}`; }
+  get rough() { return !!this.target?.est; }          // placed from the beach only: fine for steering towards, not for timing a turn
   yaw(t, a, b, g) { this.head.turn(t, a, b, g); }
 
   fix(f) {
@@ -78,16 +96,18 @@ export class Navigator {
       if (dist < 40 && along >= 0) { this.done = true; const run = { time: t - this.t0, legs: this.splits ?? [] }; this.runs.push(run); this.splits = []; out.ran = run; return out; }
     } else {
       // Three strokes out, count each one down; then the turn.
-      const step = Math.min(Math.max(dps || 7, 4), 12), r = dist - this.cfg.turnAt, facing = rel === null || Math.abs(rel) < 60;
-      if (this.turned === null && facing && r <= 3 * step) {
+      const est = this.rough, slack = est ? this.target.acc ?? 15 : 0, step = Math.min(Math.max(dps || 7, 4), 12), r = dist - this.cfg.turnAt, facing = rel === null || Math.abs(rel) < 60;
+      if (est) { if (dist <= 40 + slack && !this.said.has("eyes")) { for (const m of [...MARKS, "eyes"]) this.said.add(m); this.lastSay = t; out.say = `${this.metres(dist)} Trust your eyes.`; return out; } }
+      else if (this.turned === null && facing && r <= 3 * step) {
         const n = r <= 0 ? 0 : Math.ceil(r / step);
         if (n < this.count) { this.count = n; this.lastSay = t;
           if (n) { this.flash = { kind: "count", text: String(n), until: t + 6 }; out.say = ["", "One.", "Two.", "Three."][n]; }
+          else if (this.target.type === "slalom") { this.turned = { t, h: w.heading }; this.flash = { kind: "pass", text: "PASS", side: this.side, until: t + 1.6 }; }
           else { this.turned = { t, h: w.heading }; this.flash = { kind: "turn", text: "TURN", side: this.side, until: t + 2.4 }; out.say = "Turn. Turn. Turn."; } return out; }
       }
-      const swung = this.turned?.h != null && w.heading !== null && Math.abs(wrap(w.heading - this.turned.h)) > 70, next = this.legs[this.i + 1];
+      const swung = est ? w.heading !== null && Math.abs(wrap(w.heading - bearing(this.from, b))) > 100 : this.turned?.h != null && w.heading !== null && Math.abs(wrap(w.heading - this.turned.h)) > 70, next = this.legs[this.i + 1];
       const missed = next && this.min < 40 && dist > this.min + 8 && gap(w.p, this.q(next)) < dist;
-      if ((this.min <= 15 && dist > this.min + 4) || (swung && this.min < 15) || missed) {
+      if ((this.min <= 15 + slack && dist > this.min + 4 + slack / 3) || (swung && this.min < 15 + 2 * slack) || missed) {
         (this.splits ??= []).push(t - this.t0); this.i++; this.from = b; this.min = Infinity; this.count = 4; this.turned = null; this.flash = null; this.said = new Set(); this.offSince = null;
         if (!this.target) { this.done = true; const run = { time: t - this.t0, legs: this.splits }; this.runs.push(run); this.splits = []; out.ran = run; return out; }
         const d = gap(w.p, this.q(this.target)); for (const m of MARKS) if (m > d - 15) this.said.add(m);
@@ -116,10 +136,10 @@ export class Navigator {
 /** A practice course and a simulated crew that steers it, a little off line on purpose. */
 export function demoCourse(at, head = 60) {
   const p = (d, side = 0) => unproject(at, [d * Math.sin(head * rad) + side * Math.cos(head * rad), d * Math.cos(head * rad) - side * Math.sin(head * rad)]);
-  return { buoys: [{ ...p(85, 6) }, { ...p(170, -6) }, { ...p(250, 0), side: "stroke" }], finish: p(-2) };
+  return { buoys: [{ ...p(85, 6), type: "slalom" }, { ...p(170, -6), type: "slalom" }, { ...p(250, 0), type: "turn", side: "stroke" }], finish: p(-2) };
 }
 /** Desired heading (radians) for the simulator. */
 export function steer(nav, sim) {
   const m = nav.target; if (!m || !nav.q) return null; const q = nav.q, me = q(sim), b = q(m), out = (nav.i % 2 ? 1 : -1) * 0.35 * Math.max(0, 1 - Math.abs(gap(me, b) - 55) / 25);
-  if (nav.turned && !nav.isFinish) return sim.head + (nav.side === "bow" ? 1 : -1) * 0.9; return bearing(me, b) * rad + out;
+  if (nav.turned && !nav.isFinish && m.type !== "slalom") return sim.head + (nav.side === "bow" ? 1 : -1) * 0.9; return bearing(me, b) * rad + out;
 }
