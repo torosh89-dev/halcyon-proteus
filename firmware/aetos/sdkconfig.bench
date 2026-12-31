@@ -1,0 +1,6 @@
+# Added on top of sdkconfig.defaults for the bench check. The simulator has no 8-line memory, so this uses the 4-line kind if present.
+CONFIG_AETOS_BENCH=y
+CONFIG_SPIRAM_MODE_QUAD=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=n
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y

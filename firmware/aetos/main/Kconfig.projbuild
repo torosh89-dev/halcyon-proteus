@@ -1,0 +1,7 @@
+menu "Halcyon Aetos"
+  config AETOS_BENCH
+    bool "Bench check: no wiring needed"
+    default n
+    help
+      Runs a practice sprint on the bare board (or in Espressif's simulator) and prints what Hal says, instead of using the screen, sensors and card.
+endmenu

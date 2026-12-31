@@ -110,7 +110,8 @@ export class CueEngine {
   gap(t, n, k = 1) { const [s, m] = CHAT[this.level]; return t - this.lastT >= s * k && n - this.lastN >= m * k; }
   emit(t, n, text, kind, key) { this.lastT = t; this.lastN = n; return { text, kind, key }; }
   note(t, n) { const [s, m] = CHAT[this.level]; this.lastT = Math.max(this.lastT, t - s / 2); this.lastN = Math.max(this.lastN, n - (m >> 1)); }
-  onStroke(t, n, findings) {
+  /** hush: keys someone else has just dealt with, so there's no cue for them now. */
+  onStroke(t, n, findings, hush = () => false) {
     const active = new Set(findings.map(f => f.key));
     for (const f of findings) this.state[f.key] ??= { streak: 0, gone: 0, spoke: -1e9, times: 0, praised: true };
     for (const [k, s] of Object.entries(this.state)) active.has(k) ? (s.streak++, s.gone = 0) : (s.streak = 0, s.gone++);
@@ -119,7 +120,7 @@ export class CueEngine {
       if (this.gap(t, n, 0.5)) return this.emit(t, n, PRAISE[this.pi++ % PRAISE.length], "praise", k);
     }
     if (!this.gap(t, n)) return null;
-    const cand = findings.filter(f => this.state[f.key].streak >= 3 && t - this.state[f.key].spoke >= 45);
+    const cand = findings.filter(f => this.state[f.key].streak >= 3 && t - this.state[f.key].spoke >= 45 && !hush(f.key));
     if (!cand.length) return null;
     const cur = cand.find(f => f.key === this.on), f = cur && cand[0].priority - cur.priority < 20 ? cur : cand[0], s = this.state[f.key];
     s.spoke = t; s.praised = f.area === "rate" || f.area === "split"; this.on = f.key;
@@ -180,7 +181,7 @@ export function debrief(strokes) {
   for (let i = 8; i <= strokes.length; i += 4) for (const f of evaluate({ strokes: strokes.slice(Math.max(0, i - 20), i) })) { (tally[f.key] ??= { n: 0, f }).n++; tally[f.key].f = f; }
   const windows = Math.max(1, Math.floor((strokes.length - 4) / 4));
   const work = Object.values(tally).filter(x => x.n / windows > 0.2).sort((a, b) => b.n * b.f.priority - a.n * a.f.priority).slice(0, 2)
-    .map(({ n, f }) => ({ title: cap(TOPICS[f.key].title), share: n / windows, evidence: f.detail, why: TOPICS[f.key].why.join(" "), fix: TOPICS[f.key].fix, drill: TOPICS[f.key].drill }));
+    .map(({ n, f }) => ({ key: f.key, title: cap(TOPICS[f.key].title), share: n / windows, evidence: f.detail, why: TOPICS[f.key].why.join(" "), fix: TOPICS[f.key].fix, drill: TOPICS[f.key].drill }));
   return { good: strokes.length >= 20 ? positives(strokes) : [], work };
 }
 
@@ -201,7 +202,7 @@ export function motivate({ strokes, remaining, split, dist }) {
 
 const U = { zero: 0, oh: 0, o: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, a: 1, an: 1, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60 };
 export function toNumber(text) {
-  text = text.toLowerCase().replace(/-/g, " ").replace(/,/g, "").trim();
+  text = text.toLowerCase().replace(/-/g, " ").replace(/,/g, "").trim().replace(/^an? (?=\S)(?!hundred|thousand|k\b)/, "");      // "a 2k" is 2,000, not one more
   let m = text.match(/^(\d+(?:\.\d+)?)\s*(k)?$/); if (m) return +m[1] * (m[2] ? 1000 : 1);
   let total = 0, cur = 0, any = false;
   for (const w of text.split(/\s+/)) {
@@ -218,7 +219,7 @@ export function parseSplit(t) {
   const a = toNumber(p[0]), b = p[1] === "flat" ? 0 : toNumber(p.slice(1).join(" "));
   return a != null && b != null && a >= 1 && a <= 4 && b < 60 ? a * 60 + b : null;
 }
-const NUM = `((?:(?:\\d[\\d,.]*|\\b(?:${Object.keys(U).join("|")}|hundred|thousand|and)\\b)[\\s-]*)+)`;
+export const NUM = `((?:(?:\\d[\\d,.]*|\\b(?:${Object.keys(U).join("|")}|hundred|thousand|and)\\b)[\\s-]*)+)`;
 const FOCUS = { catch: "catch", reach: "catch", drive: "drive", legs: "drive", sequence: "drive", finish: "finish", layback: "finish", rhythm: "rhythm", ratio: "rhythm", slide: "rhythm", recovery: "rhythm", posture: "posture", balance: "posture" };
 const PATTERNS = [
   [/\b(restart|reset|go again on) (the )?(course|race|sprint)\b|\bgo again\b/, "again"],
@@ -227,7 +228,7 @@ const PATTERNS = [
   [/\bhow (was|did) (that|the|my) piece\b|\bpiece review\b|\breview (that|the) piece\b/, "review"],
   [/\bhow (am i|do i) look(ing)?\b|\bhow am i rowing\b|\bhow('?s| is) my (technique|stroke|rowing)\b|\bany (feedback|notes)\b|\bwhat should i (fix|work on)\b/, "technique"],
   [/\bmotivat|\bencourag|\bpump me up\b|\bkeep me going\b|\bi'?m (so |really )?(tired|dying|struggling|knackered|cooked|exhausted|hurting)\b|\bthis (hurts|is hard)\b|\bi can'?t (do|hold|keep)\b/, "motivate"],
-  [/\b(stop|cancel|end|finish) (the |this )?(piece|workout|interval)\b|\beasy( there)?$|\bwind down\b/, "stop"],
+  [/\b(stop|cancel|end|finish) (the |this )?(piece|workout|interval|race)\b|\beasy( there)?$|\bwind down\b/, "stop"],
   [/\b(what'?s|what is|tell me) (my |the )?split\b|^split$/, "q_split"],
   [/\b(what'?s|what is|tell me) (my |the )?(stroke )?rat(e|ing)\b|^rate$/, "q_rate"],
   [/\bhow far\b.*\b(buoy|boy|finish|turn)\b|\bwhere'?s? (is )?(the |my )?(next )?(buoy|boy|finish)\b/, "q_mark"],
@@ -244,8 +245,8 @@ export function parse(text) {
   if (m) { const n = toNumber(m[1]); if (n >= 12 && n <= 50) return { name: "set_rate", n }; }
   m = t.match(/\b(?:split|pace)(?: of| to)? ([\w: .]+)$/);
   if (m) { const n = parseSplit(m[1]); if (n) return { name: "set_split", n }; }
-  m = t.match(new RegExp(`${NUM}(metres|meters|metre|meter|m|k)\\b`));
-  if (m && (/piece|go|start|row/.test(t) || m[2] === "k")) { const n = toNumber(m[1]) * (m[2] === "k" ? 1000 : 1); if (n >= 50) return { name: "piece", kind: "distance", amount: n }; }
+  m = t.match(new RegExp(`${NUM}(metres|meters|metre|meter|m|k)\\b`)); const asks = /^(how|what|why|when|should)\b/.test(t);      // "how should I pace a 2k?" isn't a request to start one
+  if (m && !asks && (/piece|go|start|row/.test(t) || m[2] === "k")) { const n = toNumber(m[1]) * (m[2] === "k" ? 1000 : 1); if (n >= 50) return { name: "piece", kind: "distance", amount: n }; }
   m = t.match(new RegExp(`${NUM}(minutes?|mins?|seconds?|secs?)\\b`));
   if (m && /piece|go|start|\bon\b/.test(t)) { const n = toNumber(m[1]) * (m[2].startsWith("min") ? 60 : 1); if (n >= 10) return { name: "piece", kind: "time", amount: n }; }
   m = t.match(new RegExp(`${NUM}strokes?\\b`));

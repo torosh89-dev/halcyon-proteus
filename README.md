@@ -2,6 +2,8 @@
 
 The Proteus rowing device as a phone app: split and distance from GPS, stroke rate from the phone's accelerometer, workouts, and Hal. The stroke detector, GPS tracker, cue engine, coaching knowledge and voice commands are ported from the unit's code in `Halcyon-Proteus/src`.
 
+There are two hardware models: **Proteus**, the larger Raspberry Pi unit, and **Aëtos**, the compact ESP32-S3 one. The software for Aëtos is in [`firmware/aetos`](firmware/aetos/README.md).
+
 ## Put it on your iPhone
 
 It has to be served over https, because iPhones only give GPS and motion to secure pages.
@@ -69,11 +71,37 @@ The lettering is Fredoka (SIL Open Font License, `media/fredoka-OFL.txt`). `figu
 
 Tap a figure and it moves (`js/play.js`): the kingfisher dives, the snake snaps, the lion leaps, the seal claps, and Proteus changes shape. With Reduce Motion on, the movement is small.
 
+## Talking to Hal, and race plans
+
+Turn on **"Hey Hal"** on the Row screen and he listens for his name during a row and while you plan a race. Say "Hey Hal", wait for "Yes?", then speak, or say it all in one go: "Hey Hal, how far to go?" It is off until you turn it on. The first time downloads about 47 MB. After that it works with no signal, and what the microphone hears stays on the phone.
+
+Tell him the **race plan** beforehand, by voice, by typing or by tapping:
+
+- "I want to settle onto pace 200 metres in", "settle to rate 32 after 20 strokes"
+- "I want a wind into the finish" (300 metres to go unless you say where, sooner in a short race), "push for ten strokes halfway", "sprint in the last 100"
+- "My race is 2,000 metres", "read my race plan", "remove the push", "clear my race plan", "start the race"
+
+He makes each call as the boat gets there. In a beach sprint the plan waits for the turns, which always come first.
+
+**Race voice** in Settings is a slider with five steps: Robotic, Calm, Normal, Fired up and Real cox. A real cox counts calls in on the strokes ("In two, we settle! One!"), counts a power ten out loud and talks in the gaps, more often towards the finish. You can also say "be more like a cox" or "less emotion". The change is in his words, pace and loudness: the voice model can't act.
+
+## The debrief, and what Hal remembers
+
+When you finish a row, Hal asks how it felt. Say it, type it or tap one: "I struggled to get the rate up or stay on the legs as the race progressed". He checks it against that row's numbers, asks when it started if you didn't say, and remembers it on this phone. With "Hey Hal" on you can also say "Hey Hal, debrief" on the water once the race is over.
+
+- **In your next race** he says what he's watching for, then speaks up when it starts to happen. Rate, split, slide and rhythm come from the phone's own sensors. Body faults, such as opening early, bent arms or a short catch, need the camera, side-on to you. Without it he reminds you at the point where you said it goes.
+- **In training** he starts with a drill for it, gives another when you paddle easy, and has more if you ask: "give me a drill".
+- **Next time** he asks if it's any better. Tell him it went well twice and he stops reminding you. "What are we working on?" reads the list, and "forget the legs" removes one. The list is also on the Hal tab.
+
+The camera is your phone's. A Proteus unit's camera can use the same path (`Session.pose()`), but there is no unit to connect yet. Turn the question off under Settings, "Debrief after a row".
+
 ## Hal's voice
 
 Hal speaks with recorded phrases made by the free Kokoro voice model (`bm_fable`, Apache 2.0). They download once, on the first open, and then work with no signal. Settings > Hal shows the progress. Until they are saved, or for a line with no recording, the phone's own voice speaks.
 
-If you change what Hal says, `npm test` names any phrase that has no recording. `tools/record-voice.mjs` records the missing ones; its first lines say how.
+If you change what Hal says, `npm test` names any phrase that has no recording. `tools/record-voice.mjs` records the missing ones; its first lines say how. Add `--race` for the race plan and race voice lines.
+
+"Hey Hal" uses [Vosk](https://alphacephei.com/vosk/) (vosk-browser 0.0.8 and the small US English model 0.15, both Apache 2.0).
 
 ## Limits
 
@@ -97,6 +125,9 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 | `js/intro.js`, `js/art.js` | Logo intro; figures, wordmark and how they change shape |
 | `js/script.js` | Splits Hal's lines into phrases, and lists every phrase to record |
 | `js/voice.js`, `voice/` | Plays the recordings, joined up |
+| `js/plan.js`, `js/mood.js` | Race plans, and the five race voices |
+| `js/debrief.js` | The debrief: what the rower meant, what Hal remembers, his reminders and drills |
+| `js/hear.js`, `js/ear.js`, `ear/` | "Hey Hal": what counts as his name, and the microphone |
 | `js/session.js` | One outing: pieces, laps, splits, Hal's answers |
 | `js/store.js` | Saved sessions, TCX/CSV export, unit import |
 | `js/app.js`, `app.css` | Screens |
