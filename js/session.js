@@ -3,6 +3,7 @@ import { StrokeDetector, SplitTracker, splitOf } from "./signal.js";
 import * as H from "./hal.js";
 import { Navigator } from "./course.js";
 import { readStroke } from "./body.js";
+import { RacePlan } from "./plan.js"; import { AFTER, COX, MOOD_SAID, NORMAL, ROBOT, START, count, gapFor, heat, inMood, moodFrom, rouse, shout, styleOf, warning } from "./mood.js";
 
 export const amountText = (kind, n) => kind === "distance" ? `${n.toLocaleString("en-GB")} m` : kind === "time" ? (n % 60 ? H.fmtTime(n) : `${n / 60} min`) : `${n} strokes`;
 const amountSaid = (kind, n) => kind === "distance" ? `${n} metre` : kind === "time" ? (n % 60 ? H.sayTime(n) : `${n / 60} minute`) : `${n} stroke`;
@@ -63,6 +64,7 @@ export class Pieces {
   stop(s) { const r = this.active ? this.finish(s, true) : null; this.phase = "idle"; return r; }
 }
 
+/** cfg.plan and cfg.race (metres): the race plan. cfg.mood: how he sounds in a race, 0 (robotic) to 4 (a real cox). */
 /** cfg: {window, chat, callEvery, autoExplain, easyRate, rate, split, sim}. onTalk({el, kind, text}) fires for every line. */
 export class Session {
   constructor(t0, cfg = {}, onTalk = () => {}) {
@@ -73,6 +75,7 @@ export class Session {
     this.cues = new H.CueEngine(this.cfg.chat); this.findings = []; this.reviews = []; this.explained = {};
     this.rate = this.cfg.rate || null; this.split = this.cfg.split || null; this.focus = null;
     this.deep = []; this.speakingUntil = 0; this.later = []; this.onTalk = onTalk;
+    this.plan = new RacePlan(this.cfg.plan, this.cfg.race); this.mood = styleOf(this.cfg.mood); this.countIn = null; this.counting = null; this.ways = 0; this.base = null; this.planUntil = -1; this.quietFrom = 0; this.shouts = 0;
     this.wave = []; this.curves = []; this.shown = 0; this.lastStrokeT = -1e9; this.lastCatchSeen = null; this.lastCall = 0;
     this.nav = this.cfg.course?.buoys?.length ? new Navigator(this.cfg.course, { turnAt: this.cfg.turnAt, cox: this.cfg.cox }) : null; this.frames = [];
   }
@@ -84,6 +87,37 @@ export class Session {
   get liveRate() { return this.now - this.lastStrokeT < 6 ? this.last.rate : NaN; }
   get resting() { return !this.pieces.active && (this.now - this.lastStrokeT > 5 || this.last.rate < this.cfg.easyRate); }
   get state() { return { t: this.elapsed, dist: this.shown, n: this.strokes.length }; }
+  /** The race being rowed now, a piece or a run of the course, or null. What's gone and what's left, in metres, seconds and strokes. */
+  get race() {
+    const p = this.pieces, n = this.nav, v = this.speed || 0; let key, gone, left;
+    if (p.active) {
+      const s = this.state, k = p.w.kind, rem = p.remaining(s); key = `p${p.t0}`; gone = { m: s.dist - p.d0, s: s.t - p.t0, st: s.n - p.n0 };
+      left = k === "distance" ? { m: rem, s: v > 1 ? rem / v : null, st: this.last?.dps > 1 ? rem / this.last.dps : null } : k === "time" ? { m: v > 1 ? rem * v : null, s: rem, st: null } : { m: null, s: null, st: rem };
+      return { key, gone, left, speed: v, total: k === "distance" ? p.w.amount : null, done: 1 - rem / p.w.amount };
+    }
+    if (!n || n.done || n.t0 === null || !(n.view?.dist > 0)) return null; key = `n${n.t0}`; if (this.base?.key !== key) this.base = { key, d: this.shown, st: this.strokes.length };
+    const m = n.left; gone = { m: this.shown - this.base.d, s: this.now - n.t0, st: this.strokes.length - this.base.st }; this.base.total ??= gone.m + m;
+    return { key, gone, left: { m, s: v > 1 ? m / v : null, st: this.last?.dps > 1 ? m / this.last.dps : null }, speed: v, total: this.base.total, done: 1 - m / this.base.total };
+  }
+  /** Close to a buoy only the course talks: steering comes first. */
+  get atBuoy() { const n = this.nav; return !!n && !n.done && !n.isFinish && (n.count < 4 || n.view?.dist < 60); }
+  /** The race plan's calls, and when he's fired up, some shouting in the gaps. */
+  racing(race) {
+    if (!race) { this.quietFrom = this.now; this.countIn = this.counting = null; return; } const busy = this.now < this.speakingUntil, due = this.plan.tick(race, busy || this.atBuoy, { rate: this.rate, split: this.split }, this.countIn?.item);
+    if (due) return this.planCall(due);
+    if (busy || this.atBuoy || this.countIn || this.counting) return; if (this.now - Math.max(this.quietFrom, this.speakingUntil) > gapFor(this.mood, race.done)) this.say(shout(this.mood, this.shouts++, race.done), "call");
+  }
+  planCall({ text, item }, first) { if (item.rate) this.rate = item.rate; this.emit(text, "call", first); this.planUntil = this.speakingUntil; if (this.mood === COX && item.count) this.counting = { n: 0, of: item.count }; }
+  /** What a cox calls stroke by stroke: the start, "in two, we settle", and counting a push. True if he's busy with one. */
+  coxing(rec) {
+    const race = this.mood === COX ? this.race : null; if (!race || this.atBuoy) { this.countIn = null; if (!race) this.counting = null; return false; }
+    if (this.countIn) { const c = this.countIn; if (--c.n > 0) this.say("1!", "call"); else { this.countIn = null; this.planCall(this.plan.fire(c.item, { rate: this.rate, split: this.split }), c.first); } return true; }
+    if (this.counting && !this.counting.n && this.now < this.speakingUntil - 0.5) return true;                // still saying "power ten, go": the count starts on the next stroke
+    if (this.counting) { const c = this.counting, text = ++c.n > c.of ? AFTER : count(c.n, c.of); if (c.n > c.of) this.counting = null; if (text && this.now >= this.speakingUntil - 0.5) this.say(text, "call"); return true; }
+    const n = Math.round(race.gone.st); if (this.pieces.active && this.pieces.w.standing && n >= 1 && n <= START.length) { this.say(START[n - 1], "call"); return true; }
+    const per = 60 / (rec.rate || 30), next = this.plan.soon(race, { m: 2.5 * (rec.dps || per * (race.speed || 4)), s: 2.5 * per, st: 2 }), text = next && warning(next); if (!text || this.now < this.speakingUntil - 0.8) return false;
+    this.countIn = { item: next, n: 2 }; this.say(text, "call"); return true;
+  }
   pause() { if (!this.paused) this.pausedAt = this.now; }
   resume() { if (this.paused) { this.pausedFor += this.now - this.pausedAt; this.pausedAt = null; } }
 
@@ -121,7 +155,7 @@ export class Session {
     const w = this.wave.filter(p => p[0] >= e.start - 0.15 && p[0] <= e.t);
     if (w.length > 20) { this.curves.push(Array.from({ length: 64 }, (_, i) => w[Math.min(w.length - 1, Math.round(i / 63 * (w.length - 1)))][1])); if (this.curves.length > 10) this.curves.shift(); }
     this.findings = H.evaluate({ strokes: this.strokes.slice(-20), rate: this.rate, split: this.split, inPiece: this.pieces.active, focus: this.focus });
-    const busy = this.now < this.speakingUntil;
+    if (this.coxing(rec)) return; const busy = this.now < this.speakingUntil;
     if (this.deep.length && !this.resting) { if (rec.n % 2 === 0 && !busy && !this.pieces.active) this.say(this.deep.shift(), "explain", e.drive); return; }
     if (busy || this.pieces.phase === "pending" || (this.nav && !this.nav.done && (this.nav.count < 4 || this.nav.view?.dist < 60))) return;      // near a buoy, only the course talks
     const cue = this.cues.onStroke(e.t, rec.n, this.findings);
@@ -137,8 +171,9 @@ export class Session {
     this.shown = Math.max(this.shown, this.gps.distanceAt(t));
     if (this.nav) { const d = this.strokes.slice(-4).map(x => x.dps).filter(Number.isFinite), n = this.nav.tick(t, d.length ? H.median(d) : 0); if (n.say) this.say(n.say, "call"); if (n.ran) this.ran(n.ran); }
     const { call, result } = this.pieces.tick(this.state);
-    if (call) this.say(call, "call");
-    if (result) this.pieceDone(result);
+    if (call && this.countIn && !this.atBuoy) this.countIn.first = `${inMood(call, ROBOT)} `;                         // "in two, power ten!" is under way: say it together with the call
+    else if (call && t >= this.planUntil) this.say(call, "call");
+    if (result) this.pieceDone(result); this.racing(this.race);
     this.later = this.later.filter(l => { if (l.at > t) return true; this.emit(l.text, l.kind); return false; });
     if (this.resting && !this.pieces.active && t >= this.speakingUntil + 0.4) {
       if (this.deep.length) this.emit(this.deep.shift(), "explain");
@@ -159,16 +194,23 @@ export class Session {
   }
 
   say(text, kind, delay = 0) { if (!text) return; if (delay > 0) this.later.push({ at: this.now + delay, text, kind }); else this.emit(text, kind); }
-  emit(text, kind) {
-    const line = { el: this.elapsed, t: this.now, kind, text }; this.talk.push(line);
+  emit(text, kind, first = "") {
+    const race = kind === "call" || kind === "praise" || kind === "cue" ? this.race : null; if (race) text = first + inMood(text, this.mood, this.ways++);
+    const line = { el: this.elapsed, t: this.now, kind, text, ...(race && this.mood !== NORMAL && { heat: heat(this.mood, race.done) }) }; this.talk.push(line);
     if (kind !== "you") { this.speakingUntil = this.now + 0.5 + text.split(/\s+/).length * 0.36; if (kind === "call" || kind === "answer") this.cues.note(this.now, this.strokes.length); }
     this.onTalk(line);
   }
   startWorkout(w) { if (w.rate) this.rate = w.rate; if (w.split) this.split = w.split; this.deep = []; const text = this.pieces.request(w); this.say(text, "answer"); }
 
-  /** Something the rower said or tapped. Returns settings the app should apply, if any. */
-  hear(text) {
-    this.emit(text, "you");
+  /** Something the rower said or tapped. aloud: heard by "Hey Hal", so it may be wrong.
+   *  Returns settings the app should apply, if any. */
+  hear(text, aloud = false) {
+    this.emit(text, "you"); const mood = moodFrom(text, this.mood); if (mood !== null) { this.mood = mood; this.say(MOOD_SAID[mood], "answer"); return { mood }; }
+    const plan = this.plan.hear(text, this.nav ? "course" : this.pieces.phase !== "idle");
+    if (plan) {
+      if (plan.start && this.nav) { this.nav.reset(); this.say("Course ready. Go when you're ready.", "answer"); } else if (plan.start) this.startWorkout({ kind: "distance", amount: this.plan.race, standing: !(this.now - this.lastStrokeT < 5) }); else this.say(plan.say, "answer");
+      return { plan: this.plan.items, race: this.plan.race, asking: this.plan.asking };
+    }
     const it = H.parse(text), r = this.strokes.slice(-6), say = x => this.say(x, "answer"), deep = x => { this.deep = x.slice(1); this.say(x[0], "explain"); };
     const f = this.findings.find(x => x.key === this.cues.on) ?? this.findings[0];
     switch (it.name) {
@@ -181,7 +223,7 @@ export class Session {
       case "explain": f ? deep(H.explain(f, this.resting)) : say("Nothing to explain right now. Your stroke looks good."); break;
       case "drill": say(H.TOPICS[f?.key]?.drill || "Paddle at light pressure and focus on a long, relaxed stroke."); break;
       case "review": this.reviews.at(-1)?.length ? deep(this.reviews.at(-1)) : say("No finished piece to review yet."); break;
-      case "motivate": this.say(H.motivate({ strokes: this.strokes, remaining: this.pieces.active ? { kind: this.pieces.w.kind, rem: this.pieces.remaining(this.state) } : null, split: this.split, dist: this.shown }), "call"); break;
+      case "motivate": this.say((this.race && rouse(this.mood, this.shouts++)) || H.motivate({ strokes: this.strokes, remaining: this.pieces.active ? { kind: this.pieces.w.kind, rem: this.pieces.remaining(this.state) } : null, split: this.split, dist: this.shown }), "call"); break;
       case "set_rate": this.rate = it.n; say(`Target rate ${it.n}.`); break;
       case "set_split": this.split = it.n; say(`Target split ${H.saySplit(it.n)}.`); break;
       case "piece": this.startWorkout({ kind: it.kind, amount: it.amount }); break;
@@ -194,8 +236,8 @@ export class Session {
       case "again": if (this.nav) { this.nav.reset(); say("Course ready. Go when you're ready."); } else say("No course marked yet."); break;
       case "mute": return { mute: true };
       case "unmute": say("I'm back."); return { mute: false };
-      case "repeat": { const l = this.talk.filter(x => x.kind !== "you").at(-1); say(l?.text ?? "I haven't said anything yet."); break; }
-      default: { const a = H.answer(it.q, this.strokes, this.findings, this.resting); if (a) deep(a); else { this.notes.push(it.q); say("I don't know that one yet. I've saved it to your session notes."); } }
+      case "repeat": { const l = this.talk.filter(x => x.kind !== "you" && x.text !== "Yes?").at(-1); say(l?.text ?? "I haven't said anything yet."); break; }
+      default: { const a = H.answer(it.q, this.strokes, this.findings, this.resting); if (a) deep(a); else if (aloud) say("I didn't catch that."); else { this.notes.push(it.q); say("I don't know that one yet. I've saved it to your session notes."); } }
     }
     return {};
   }

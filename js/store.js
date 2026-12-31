@@ -27,7 +27,7 @@ export const saveLive = s => run("live", "readwrite", o => o.put(s, "now"));
 export const readLive = () => run("live", "readonly", o => o.get("now"));
 export const clearLive = () => run("live", "readwrite", o => o.delete("now"));
 
-const DEFAULTS = { theme: "day", voice: true, intro: true, chat: "normal", callEvery: 30, window: 3, autoExplain: true, rate: 0, split: 0, fields: ["dist", "time", "dps", "ratio"], workout: null, custom: null, gps: false, tip: false, mode: "row", course: { buoys: [], finish: null }, arrow: true, turnAt: 5, cox: false, camera: false, film: true, lens: "user" };
+const DEFAULTS = { theme: "day", voice: true, intro: true, chat: "normal", callEvery: 30, window: 3, autoExplain: true, rate: 0, split: 0, fields: ["dist", "time", "dps", "ratio"], workout: null, custom: null, gps: false, tip: false, mode: "row", course: { buoys: [], finish: null }, arrow: true, turnAt: 5, cox: false, camera: false, film: true, lens: "user", mood: 2, plan: [], race: 0, ear: false };
 export const settings = (() => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("proteus") || "{}") }; } catch { return { ...DEFAULTS }; } })();
 export const keep = patch => { Object.assign(settings, patch); try { localStorage.setItem("proteus", JSON.stringify(settings)); } catch { /* private mode */ } };
 

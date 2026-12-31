@@ -9,6 +9,7 @@ import "./play.js";
 import { playIntro, skipIntro } from "./intro.js";
 import { Chart } from "./map.js";
 import { camera as cam } from "./camera.js";
+import { ear } from "./ear.js"; import { RacePlan, shown as planLine } from "./plan.js"; import { STYLES, heat, inMood, styleOf } from "./mood.js";
 import { inOrder, demoCourse, steer, unproject } from "./course.js";
 
 const { settings: cfg, keep } = S, { fmtSplit, fmtTime } = H;
@@ -26,7 +27,7 @@ let toastT; const toast = t => { const e = $("#toast"); e.textContent = t; e.cla
 const sheet = $("#sheet");
 function openSheet(title, body, done = "Close") { sheet.innerHTML = `<div class="sh"><h2>${esc(title)}</h2><button data-close>${done}</button></div>${body}`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 sheet.addEventListener("click", e => { if (e.target === sheet || e.target.closest("[data-close]")) sheet.close(); });
-sheet.addEventListener("close", () => { stopListening(); sheet.onclick = null; });
+sheet.addEventListener("close", () => { stopListening(); sheet.onclick = sheet.onsubmit = null; });
 
 // ---------------------------------------------------------------- phone sensors
 
@@ -67,11 +68,17 @@ let wake; const keepAwake = async () => { try { wake = await navigator.wakeLock?
 
 const voiceText = () => ({ ready: "Recorded voice, saved for offline", loading: `Saving Hal's voice: ${V.voice.pct}%` })[V.voice.state] ?? "Using this phone's voice";
 V.voice.onchange = () => { const e = $("#vstate"); if (e) e.textContent = voiceText(); };
-const speak = (text, urgent) => { if (cfg.voice) V.speak(text, urgent); };
+const speak = (text, urgent, heat) => { if (cfg.voice) V.speak(text, urgent, heat); };
+const earText = () => !cfg.ear ? "Off. Turn on to talk to Hal without touching the phone" : ({ on: "Listening for his name", loading: "Getting ready. The first time downloads about 47 MB", blocked: "The microphone is blocked. Allow it for this site in your phone's settings", failed: "Couldn't start listening. Try again with signal" })[ear.state] ?? "Listens while you row and while you plan a race";
+ear.onchange = () => { V.shareMic(ear.state === "on" || ear.state === "loading"); for (const e of $$("[data-ear]")) e.textContent = earText(); if (ear.state === "blocked" && live) toast("Hal can't hear you: the microphone is blocked. Press Talk instead."); if (ear.state === "failed" && live) toast("Hey Hal couldn't start. Press Talk instead."); if (ear.state === "on" && live) { toast("Say “Hey Hal” whenever you need him."); live.painted = 0; } };
+ear.deaf = () => ear.awake && V.talking();                    // so he doesn't take his own question for your answer
+/** Send what the microphone hears to fn until let go of. Uses "Hey Hal" listening if it's on, else the phone's own recogniser. */
+let heard = null;
+const hearing = { wake() { if (!live?.s.atBuoy) V.hush(); heard?.state("on"); }, ask() { heard?.ask?.(); }, words(t) { if (t) heard?.state("hearing", t); }, text(t) { heard?.text(t); }, sleep() { heard?.state("ended"); } }; ear.on = hearing;
 const Rec = window.SpeechRecognition ?? window.webkitSpeechRecognition; let rec = null;
-function stopListening() { try { rec?.abort(); } catch { /* already stopped */ } if (rec) V.audioMode("playback"); rec = null; }
+function stopListening() { try { rec?.abort(); } catch { /* already stopped */ } if (rec) V.audioMode("playback"); rec = null; if (ear.listening && !live?.s.plan.asking) ear.close(); }
 function listen(onText, onState) {
-  stopListening(); if (!Rec) return onState("off");
+  stopListening(); if (ear.listening) { ear.open(20); return onState("on"); } if (!Rec) return onState("off");
   try {
     V.audioMode("auto"); rec = new Rec(); rec.lang = "en-GB"; rec.interimResults = true;
     rec.onresult = e => { const r = e.results[e.results.length - 1]; onState("hearing", r[0].transcript); if (r.isFinal) onText(r[0].transcript); };
@@ -105,7 +112,7 @@ const TABS = {
       ${beach ? `<button class="face" data-a="course"><span class="what">${what}</span><span class="how">${how}</span><span class="edit">${nb ? "Change course" : "Mark the course"}</span></button>` : `<button class="face" data-a="build" aria-label="Change workout. ${esc(wName(w))}"><span class="what">${wName(w)}</span><span class="how">${wHow(w)}</span><span class="edit">Change workout</span></button>`}
       <button class="drop" id="start" data-a="start"><span>Start</span></button>
       <p class="ready"><span id="gps">${gpsText()}</span><span>${cfg.voice ? "Hal is on" : "Hal is muted"}</span></p>
-      <div class="group" style="margin-top:20px"><button class="item" data-a="camera"><span><b>Camera</b><small>${cfg.camera ? `Hal watches your stroke${cfg.film ? " and films it" : ""}` : "Off. Hal can watch your stroke and film it"}</small></span><span class="mute" aria-hidden="true">›</span></button></div>
+      <div class="group" style="margin-top:20px"><button class="item" data-a="camera"><span><b>Camera</b><small>${cfg.camera ? `Hal watches your stroke${cfg.film ? " and films it" : ""}` : "Off. Hal can watch your stroke and film it"}</small></span><span class="mute" aria-hidden="true">›</span></button><button class="item" data-a="plan"><span><b>Race plan</b><small>${cfg.plan.length ? esc(cfg.plan.map(i => { const l = planLine(i); return `${l.what}, ${l.where.toLowerCase()}`; }).join(". ")) : "Tell Hal when to settle, push and wind for the finish"}</small></span><span class="mute" aria-hidden="true">›</span></button><button class="item" role="switch" aria-checked="${!!cfg.ear}" data-sw="ear"><span><b>“Hey Hal”</b><small data-ear>${earText()}</small></span><span class="sw"></span></button></div>
       ${beach ? "" : `<h2>Workouts</h2><div class="chips">${PRESETS.map((p, i) => `<button class="chip" data-p="${i}" aria-pressed="${same(p, w)}">${wName(p)}</button>`).join("")}</div>`}
       <h2>Last seven days</h2><p class="mute" style="margin:-4px auto 12px">${sum ? `${km(sum)} rowed. The bigger the drop, the further you went.` : "Each day you row leaves a drop of ink here."}</p>
       <div class="week">${days.map((d, i) => `<div class="${m[i] ? "on" : ""} ${i === 6 ? "today" : ""}" aria-label="${d.toLocaleDateString("en-GB", { weekday: "long" })}: ${km(m[i])}"><span><i style="width:${m[i] ? Math.max(20, Math.sqrt(m[i] / top) * 100).toFixed(0) : 14}%"></i></span>${d.toLocaleDateString("en-GB", { weekday: "short" })}</div>`).join("")}</div>
@@ -133,7 +140,7 @@ const TABS = {
     const sw = (k, t, d) => `<button class="item" role="switch" aria-checked="${!!cfg[k]}" data-sw="${k}"><span><b>${t}</b><small>${d}</small></span><span class="sw"></span></button>`;
     const seg = (k, t, o) => `<div class="item"><b>${t}</b><div class="seg">${o.map(([v, l]) => `<button data-set="${k}" data-v="${v}" aria-pressed="${String(cfg[k]) === String(v)}">${l}</button>`).join("")}</div></div>`;
     view.innerHTML = `<header class="top"><h1>Settings</h1>${figure("seal")}</header><h2>Screen</h2><div class="group">${seg("theme", "Display", [["day", "Daylight"], ["night", "Night"]])}${seg("window", "Split average", [[3, "3 s"], [6, "6 s"], [10, "10 s"]])}</div>
-      <h2>Hal</h2><div class="group">${sw("voice", "Spoken coaching", `<span id="vstate">${voiceText()}</span>`)}${seg("chat", "Cues", [["quiet", "Few"], ["normal", "Some"], ["chatty", "Many"]])}${sw("autoExplain", "Explain at rest", "When a cue isn't working, Hal goes deeper once you paddle")}${seg("callEvery", "Call split and rate<small>Every so many strokes</small>", [[0, "Off"], [30, "30"], [60, "60"]])}</div>
+      <h2>Hal</h2><div class="group">${sw("voice", "Spoken coaching", `<span id="vstate">${voiceText()}</span>`)}<div class="item dial"><label for="mood"><b>Race voice</b><output id="moodn">${STYLES[styleOf(cfg.mood)]}</output></label><input type="range" id="mood" min="0" max="4" step="1" value="${styleOf(cfg.mood)}" aria-valuetext="${STYLES[styleOf(cfg.mood)]}"><small id="moodt">${esc(moodText(styleOf(cfg.mood)))}</small><div class="ends" aria-hidden="true"><small>Robotic</small><small>Real cox</small></div></div><button class="item" role="switch" aria-checked="${!!cfg.ear}" data-sw="ear"><span><b>“Hey Hal”</b><small data-ear>${earText()}</small></span><span class="sw"></span></button>${seg("chat", "Cues", [["quiet", "Few"], ["normal", "Some"], ["chatty", "Many"]])}${sw("autoExplain", "Explain at rest", "When a cue isn't working, Hal goes deeper once you paddle")}${seg("callEvery", "Call split and rate<small>Every so many strokes</small>", [[0, "Off"], [30, "30"], [60, "60"]])}</div>
       <h2>Beach sprint</h2><div class="group">${sw("arrow", "Big red arrow", "Points to the next buoy, then the finish")}${seg("turnAt", "Call the turn<small>Metres from the buoy</small>", [[3, "3"], [5, "5"], [8, "8"], [12, "12"]])}${seg("cox", "Phone faces", [[0, "Rower"], [1, "Cox"]])}</div>
       <h2>Opening</h2><div class="group">${sw("intro", "Logo intro", "Plays each time you open the app")}<button class="item" data-a="intro"><span><b>Play it now</b><small>With sound</small></span><span class="mute" aria-hidden="true">›</span></button></div>
       <h2>Mounting your phone</h2><p class="mute">Fix it firmly to the boat, at any angle, in a waterproof case. Stroke rate comes from the boat's movement, so a loose phone or a pocket gives poor readings. Hal finds the bow direction in your first few strokes.</p>
@@ -145,14 +152,17 @@ function render() { TABS[tab](); $$("#tabs button").forEach(b => b.dataset.tab =
 $("#tabs").onclick = e => { const t = e.target.closest("button")?.dataset.tab; if (t) { const was = FIG[tab]; tab = t; render(); view.scrollTop = 0; morph($(".fig", view), was); } };
 view.onclick = e => {
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
-  if (d.mode && d.mode !== cfg.mode) { keep({ mode: d.mode }); render(); } if (d.a === "course") courseScreen(); if (d.a === "camera") cameraSheet();
+  if (d.mode && d.mode !== cfg.mode) { keep({ mode: d.mode }); render(); } if (d.a === "course") courseScreen(); if (d.a === "camera") cameraSheet(); if (d.a === "plan") planSheet();
   if (d.a === "start") start(false); if (d.a === "sim") start(true); if (d.a === "build") builder(); if (d.a === "intro") { V.hush(); openAgain(true); }
   if (d.p) { const p = PRESETS[d.p]; keep({ workout: p.kind ? { ...p } : null }); const x = $(".chips").scrollLeft, y = view.scrollTop; render(); $(".chips").scrollLeft = x; view.scrollTop = y; }
   if (d.s) showSession(d.s);
   if (d.t) { const t = H.TOPICS[d.t]; reply([...t.why, `The fix: ${t.fix}`, t.drill]); view.scrollTo({ top: 0, behavior: "smooth" }); }
-  if (d.sw) { keep({ [d.sw]: !cfg[d.sw] }); b.setAttribute("aria-checked", cfg[d.sw]); }
+  if (d.sw) { keep({ [d.sw]: !cfg[d.sw] }); b.setAttribute("aria-checked", cfg[d.sw]); if (d.sw === "ear") { if (cfg.ear) ear.start().then(() => { if (!live && !sheet.open) ear.stop(); }); else ear.stop(); for (const e of $$("[data-ear]")) e.textContent = earText(); } }
   if (d.set) { keep({ [d.set]: isNaN(d.v) ? d.v : +d.v }); $$(`[data-set=${d.set}]`).forEach(x => x.setAttribute("aria-pressed", x === b)); }
 };
+const moodText = m => ["The facts, and nothing else", "Quiet and steady", "Clear calls at the big moments", "More energy, building to the finish", "Counts calls in on the strokes, and talks like a cox"][m];
+view.oninput = e => { if (e.target.id !== "mood") return; const m = +e.target.value; $("#moodn").textContent = STYLES[m]; $("#moodt").textContent = moodText(m); e.target.setAttribute("aria-valuetext", STYLES[m]); };
+view.onchange = e => { if (e.target.id !== "mood") return; const m = +e.target.value; keep({ mood: m }); if (cfg.voice) { V.unlock(); V.loadVoice()?.then(() => cfg.mood === m && speak(inMood("Wind it up. Pick up the pace to the finish.", m), true, heat(m, 0.8))); } };       // hear it as you choose
 
 // ---------------------------------------------------------------- workout builder
 
@@ -181,6 +191,35 @@ function builder() {
     if (d.go) { w.standing = d.go === "1"; draw(); }
     if ("use" in d) { keep({ workout: w.kind ? { ...w } : null }); sheet.close(); render(); }
   };
+}
+
+// ---------------------------------------------------------------- race plan
+
+const raceLength = () => cfg.mode === "beach" ? 0 : cfg.workout?.kind === "distance" ? cfg.workout.amount : cfg.workout?.kind ? 0 : cfg.race;
+const raceReady = () => cfg.mode === "beach" ? "course" : !!cfg.workout?.kind;
+/** Tell Hal the plan before the race: say it, type it, or tap the usual ones. */
+function planSheet() {
+  const p = new RacePlan(cfg.plan, raceLength()); let answer = ""; if (cfg.voice) V.unlock();
+  const save = () => { const was = raceLength(); keep({ plan: p.items, race: p.race || cfg.race }); if (cfg.mode !== "beach" && p.race && p.race !== was) keep({ workout: { reps: 1, rest: 0, rate: 0, split: 0, standing: true, ...(cfg.workout?.kind === "distance" ? cfg.workout : {}), kind: "distance", amount: p.race } }); };
+  const draw = () => {
+    const y = sheet.scrollTop, len = raceLength();
+    openSheet("Race plan", `<p class="mute">${cfg.mode === "beach" ? "For your beach sprint course" : len ? `For ${amountText("distance", len)}` : "Tell Hal how long the race is, such as “my race is two thousand metres”"}</p>
+      ${p.items.length ? `<div class="group" style="margin-top:12px">${p.items.map((i, k) => { const l = planLine(i); return `<div class="item"><span><b>${esc(l.what)}</b><small>${esc(l.where)}${i.rate && i.act !== "rate" ? `, rate ${i.rate}` : ""}</small></span><button class="chip" data-del="${k}" aria-label="Remove ${esc(l.what)}">Remove</button></div>`; }).join("")}</div>` : ""}
+      <p id="said" style="font-size:20px;font-weight:600;margin-top:16px" aria-live="polite">${esc(answer)}</p><p id="hear" class="mute" style="min-height:29px" aria-live="polite"></p>
+      <form class="ask" style="margin-top:8px"><input id="say" placeholder="Settle 200 metres in" enterkeyhint="send" autocomplete="off" aria-label="Say to Hal"><button>Add</button></form>
+      <div class="wrap">${["Settle 200 metres in", "Wind with 300 metres to go", "Push for 10 halfway", "Sprint in the last 100 metres"].map(q => `<button class="chip" data-say="${q}">${q}</button>`).join("")}</div>
+      <button class="btn go" data-mic>Speak to Hal</button>`, "Done"); sheet.scrollTop = y;
+  };
+  const show = (st, t) => { const h = $("#hear", sheet); if (h) h.textContent = st === "hearing" ? `“${t}”` : st === "on" ? "Listening…" : st === "loading" ? "Getting ready to listen…" : st === "off" ? "I can't hear you here. Type it, or tap one." : ""; };
+  const say = t => {
+    t = t.trim(); if (!t) return; const r = p.hear(t, raceReady()); if (r?.start) { save(); sheet.close(); return start(false); }
+    answer = r?.say ?? "I didn't catch that."; if (r) save(); draw(); speak(answer, true); if (p.asking || !r) again();
+  };
+  const again = () => { if (ear.listening) { ear.open(18); show("on"); } }, mic = async () => { show("loading"); if (cfg.ear) await ear.start(); if (!sheet.open || heard !== mine) return; listen(say, show); };
+  const mine = { state: show, text: say, ask() { speak("Yes?", true); ear.open(9); } }; heard = mine; draw(); if (cfg.ear) ear.start().then(ok => { if (!ok || heard !== mine || !sheet.open) return; show("on"); ear.open(30); });
+  sheet.addEventListener("close", () => { if (heard === mine) heard = null; if (!live && !starting) { ear.stop(); render(); } }, { once: true });
+  sheet.onclick = e => { const b = e.target.closest("button"), d = b?.dataset; if (!d) return; if (d.del) { p.remove(+d.del); answer = ""; save(); draw(); } if (d.say) say(d.say); if ("mic" in d) mic(); };
+  sheet.onsubmit = e => { e.preventDefault(); say($("#say", sheet).value); };
 }
 
 // ---------------------------------------------------------------- beach sprint course
@@ -250,7 +289,7 @@ function cameraSheet() {
 // ---------------------------------------------------------------- live session
 
 const PREVIEW = window !== window.top;               // shown inside another page, where GPS and downloads are blocked
-let live = null; const box = $("#live");
+let live = null, starting = false; const box = $("#live");
 const FIELDS = {
   dist: ["Distance", s => Math.round(s.distance).toLocaleString("en-GB"), "m"], time: ["Time", s => fmtTime(s.elapsed), ""],
   dps: ["Per stroke", s => nf(s.last?.dps, 1), "m"], ratio: ["Slide : drive", s => nf(s.last?.ratio, 1), ""], strokes: ["Strokes", s => s.strokes.length, ""],
@@ -258,22 +297,23 @@ const FIELDS = {
   clock: ["Clock", () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }), ""],
 };
 
-async function start(sim) {
-  if (live) return;
+async function start(sim) { if (live || starting) return; starting = true; try { await begin(sim); } finally { starting = false; } }
+async function begin(sim) {
   if (!sim && PREVIEW) return toast("This preview can't use GPS. Tap Simulated row to see it working.");
   const beach = cfg.mode === "beach"; if (beach && !sim && !cfg.course.buoys.length) { courseScreen(); return toast("Mark at least one buoy first."); }
   if (cfg.voice) V.unlock();
+  if (cfg.ear && !PREVIEW) ear.start();
   let filming = null; if (cfg.camera && !sim) filming = cam.on(cfg.lens).then(() => true, e => { toast(`${e.message} Rowing without it.`); return false; });
   let motion = true;
   if (!sim) { motion = await askMotion(); watchGPS(); }
   keepAwake();
   if (filming) filming = await filming;
   const src = sim ? new Simulator({ seed: Date.now() % 9999 }) : null, t0 = sim ? 0 : clock();
-  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind !== "you" && (!live?.sim || live.x === 1)) speak(line.text, line.kind === "call" || line.kind === "answer"); });
+  const s = new Session(t0, { window: cfg.window, chat: cfg.chat, callEvery: cfg.callEvery, autoExplain: cfg.autoExplain, sim, mood: cfg.mood, plan: cfg.plan, race: raceLength(), ...(beach && { course: sim ? demoCourse(src) : structuredClone(cfg.course), turnAt: cfg.turnAt, cox: !!cfg.cox }) }, line => { if (line.kind !== "you" && (!live?.sim || live.x === 1)) speak(line.text, line.kind === "call" || line.kind === "answer", line.heat); });
   if (sim && beach) { src.head = 60 * Math.PI / 180; src.steer = x => steer(s.nav, x); src.onYaw = (t, a) => s.nav.yaw(t, a, 90, 0); }
   live = { s, sim: src, x: 1, page: 0, pages: [...(beach ? ["Course", "Map", "Numbers"] : ["Numbers", "Piece"]), ...(filming ? ["Camera"] : []), "Stroke", "Hal"], last: performance.now(), saved: performance.now(), motion };
   if (!sim && fresh()) s.fix({ ...gps.fix, t: gps.fix.t });
-  drawLive(); box.hidden = false;
+  drawLive(); box.hidden = false; heard = liveEar;
   if (filming) {
     cam.onframe = (r, t) => { if (!live || live.sim) return; live.s.pose((performance.timeOrigin + t) / 1000, r); watchView(live.s, r); };
     if (cfg.film && cam.film(String(s.wall), toast)) s.film = clock();
@@ -352,7 +392,8 @@ function paint() {
   put("#l-chk", nf(s.last?.check, 1)); put("#l-drv", s.last ? `${nf(s.last.drive, 2)}s` : "–"); put("#l-rec", s.last ? `${nf(s.last.rec, 2)}s` : "–");
   if (live.pages.includes("Piece")) paintPiece(s);
   if (live.talkN !== s.talk.length) { live.talkN = s.talk.length; const t = s.talk.slice(-9).reverse(); $("#l-hal", box).innerHTML = `<span class="lab">Hal</span>${t.length ? t.map(x => `<p class="${x.kind === "you" ? "you" : ""}">${x.kind === "you" ? "You: " : ""}${esc(x.text)}</p>`).join("") : "<p>I'll coach once you've found your rhythm.</p>"}`; }
-  const line = s.talk.at(-1), on = !s.paused && line && line.kind !== "you" && s.now < Math.max(s.speakingUntil, line.t + 4), cue = $("#l-cue", box), html = s.paused ? "Paused" : on && live.pages[live.page] !== "Hal" ? esc(line.text) : `<span>${s.det?.calibrated || !s.elapsed ? live.pages[live.page] : !live.sim && (!live.motion || (!motionSeen && s.elapsed > 4)) ? "Motion is off: no stroke rate" : !Number.isFinite(rate) ? "Finding your stroke…" : live.pages[live.page]}</span><span class="dots">${live.pages.map((_, i) => `<i class="${i === live.page ? "on" : ""}"></i>`).join("")}</span>`;
+  if (live.ear && !ear.awake && live.ear === "Listening…") live.ear = null;
+  const line = s.talk.at(-1), on = !s.paused && line && line.kind !== "you" && s.now < Math.max(s.speakingUntil, line.t + 4), cue = $("#l-cue", box), html = live.ear ? `<span>${esc(live.ear)}</span>` : s.paused ? "Paused" : on && live.pages[live.page] !== "Hal" ? esc(line.text) : `<span>${s.det?.calibrated || !s.elapsed ? live.pages[live.page] : !live.sim && (!live.motion || (!motionSeen && s.elapsed > 4)) ? "Motion is off: no stroke rate" : !Number.isFinite(rate) ? "Finding your stroke…" : live.pages[live.page]}</span><span class="dots">${live.pages.map((_, i) => `<i class="${i === live.page ? "on" : ""}"></i>`).join("")}</span>`;
   if (live.cue !== html) { live.cue = html; cue.innerHTML = html; cue.classList.toggle("idle", !s.paused && !(on && live.pages[live.page] !== "Hal")); }
   const keys = s.paused ? "p" : "r";
   if (live.keys !== keys) { live.keys = keys; $("#l-keys", box).innerHTML = s.paused ? `<button class="key" data-a="toggle"><i>${I.play}</i>Resume</button><button class="key" data-a="finish"><i>${I.flag}</i>Finish</button>` : `<button class="key" data-a="toggle"><i>${I.pause}</i>Start/Stop</button><button class="key" data-a="mode" aria-label="Mode. Hold for a lap"><i>${I.next}</i>Mode/Lap</button><button class="key talk" data-a="talk"><i>${I.mic}</i>Talk</button>`; }
@@ -390,10 +431,10 @@ function paintCamera(s) {
 
 function paintPiece(s) {
   const p = s.pieces, el = $("#l-piece", box), rate = Number.isFinite(s.liveRate) ? Math.round(s.liveRate) : "--"; let h;
-  const head = (a, b = "") => `<span class="lab"><span>${a}</span><span>${b}</span></span>`, of = p.w?.reps > 1 ? `${p.i + 1} of ${p.w.reps}` : "";
+  const head = (a, b = "") => `<span class="lab"><span>${a}</span><span>${b}</span></span>`, nx = s.plan.next(s.race), coming = nx ? `Next: ${esc(planLine(nx).what.toLowerCase())}, ${planLine(nx).where.toLowerCase()}` : "", of = p.w?.reps > 1 ? `${p.i + 1} of ${p.w.reps}` : "";
   if (p.phase === "active") {
     const r = Math.max(0, p.remaining(s.state)), k = p.w.kind, v = k === "time" ? fmtTime(Math.ceil(r)) : Math.ceil(r), d = s.distance - p.d0, t = s.elapsed - p.t0;
-    h = `${head(amountText(k, p.w.amount), of)}<div><span class="val">${v}</span><span class="lab">${{ distance: "metres", time: "time", strokes: "strokes" }[k]} to go</span></div><div class="prog"><i style="width:${(100 * (1 - r / p.w.amount)).toFixed(1)}%"></i></div>
+    h = `${head(amountText(k, p.w.amount), of)}<div><span class="val">${v}</span><span class="lab">${{ distance: "metres", time: "time", strokes: "strokes" }[k]} to go</span>${coming ? `<span class="lab">${coming}</span>` : ""}</div><div class="prog"><i style="width:${(100 * (1 - r / p.w.amount)).toFixed(1)}%"></i></div>
       <div class="two"><div>${head("Split")}<span class="val mid">${fmtSplit(splitOf(s.speed))}</span></div><div>${head("Rate")}<span class="val mid">${rate}</span></div><div>${head("Piece avg")}<span class="val mid">${d > 15 ? fmtSplit(t / d * 500) : "-:--.-"}</span></div><div>${head(k === "time" ? "Metres" : "Time")}<span class="val mid">${k === "time" ? Math.round(d) : fmtTime(t)}</span></div></div>`;
   } else if (p.phase === "rest") {
     const l = p.results.at(-1); h = `${head("Rest", `next ${p.i + 2} of ${p.w.reps}`)}<span class="val">${fmtTime(Math.ceil(Math.max(0, p.remaining(s.state))))}</span><div class="two"><div>${head(`Piece ${l.rep}`)}<span class="val mid">${sp(l.split)}</span></div><div>${head("Rate")}<span class="val mid">${nf(l.rate)}</span></div></div>`;
@@ -424,10 +465,21 @@ function lock() {
   b.onpointerdown = go; b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.onkeydown = e => { if (!e.repeat && (e.key === "Enter" || e.key === " ")) go(e); }; b.onkeyup = stop; b.focus();
 }
 
+/** Anything said, typed or tapped to Hal during a row. */
+function tellHal(t, aloud) {
+  t = t.trim(); if (!t || !live) return; if (sheet.open) sheet.close(); live.ear = null; const r = live.s.hear(t, aloud === true); if (r.course && !live.sim) keep({ course: r.course });
+  if (r.mute !== undefined) { keep({ voice: !r.mute }); r.mute ? V.hush() : V.unlock(); $("[data-a=voice]", box).classList.toggle("off", r.mute); } if (r.mood !== undefined) keep({ mood: r.mood }); if (r.plan) keep({ plan: r.plan, race: r.race || cfg.race });
+  if (r.asking && ear.listening) ear.open(18); live.painted = 0;
+}
+const liveEar = {
+  state(st, t) { const h = sheet.open && $("#hear", sheet); if (h) h.textContent = st === "hearing" ? `“${t}”` : st === "on" ? "Listening…" : "Tap a question, or type one."; if (live) { live.ear = st === "hearing" ? `“${t}”` : st === "on" ? "Listening…" : null; live.painted = 0; } },
+  ask() { if (live) { live.s.say("Yes?", "answer"); ear.open(9); } }, text: t => tellHal(t, true),
+};
+
 function talk() {
-  const quick = [...(live.s.nav ? ["How far to the buoy?", "Go again", "Mark the buoy", "Mark the finish"] : []), "What's my split?", "How's my technique?", "Why?", "Give me a drill", "Motivate me", "Five hundred metre piece", "Stop the piece", "Talk less", "Talk more"];
+  const quick = [...(live.s.plan.items.length ? ["Read my race plan"] : ["Settle 200 metres in", "Wind with 300 metres to go"]), ...(live.s.nav ? ["How far to the buoy?", "Go again", "Mark the buoy", "Mark the finish"] : []), "What's my split?", "How's my technique?", "Why?", "Give me a drill", "Motivate me", "Five hundred metre piece", "Stop the piece", "Talk less", "Talk more"];
   openSheet("Ask Hal", `<p id="hear" style="font-size:20px;font-weight:600;min-height:29px;margin-bottom:14px" aria-live="polite"></p><div class="wrap">${quick.map(q => `<button class="chip" data-say="${q}">${q}</button>`).join("")}</div><form class="ask" style="margin-bottom:0"><input id="say" placeholder="Or type: rate 24" enterkeyhint="send" autocomplete="off" aria-label="Say to Hal"><button>Ask</button></form>`);
-  const say = t => { t = t.trim(); if (!t || !live) return; sheet.close(); const r = live.s.hear(t); if (r.course && !live.sim) keep({ course: r.course }); if (r.mute !== undefined) { keep({ voice: !r.mute }); r.mute ? V.hush() : V.unlock(); $("[data-a=voice]", box).classList.toggle("off", r.mute); } live.painted = 0; };
+  const say = tellHal; if (ear.listening) V.hush();
   sheet.onclick = e => { const q = e.target.closest("[data-say]")?.dataset.say; if (q) say(q); };
   $(".ask", sheet).onsubmit = e => { e.preventDefault(); say($("#say").value); };
   document.activeElement?.blur?.();
@@ -435,7 +487,7 @@ function talk() {
 }
 
 async function finish() {
-  const s = live.s; clearInterval(live.timer); V.hush(); live.chart?.stop(); cam.onframe = null; try { wake?.release(); } catch { /* gone */ }
+  const s = live.s; clearInterval(live.timer); V.hush(); heard = null; ear.stop(); live.chart?.stop(); cam.onframe = null; try { wake?.release(); } catch { /* gone */ }
   const r = s.record(); live = null; if (s.film) r.film = !!await cam.endFilm(); cam.off(); box.hidden = true; box.innerHTML = ""; S.clearLive().catch(() => {});
   if (r.strokes.length < 3 && r.dist < 50) { S.removeFilm(r.id).catch(() => {}); toast("Too short to save."); return render(); }
   try { await S.saveSession(r); } catch { toast("This phone's storage is full, so the session couldn't be saved. Export it now."); }

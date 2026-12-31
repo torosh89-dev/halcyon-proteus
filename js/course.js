@@ -40,6 +40,8 @@ export class Navigator {
   get target() { return this.done ? null : this.marks[this.i] ?? null; }
   get isFinish() { return !!this.target && this.target === this.course.finish; }
   get name() { return !this.target ? "Finished" : this.isFinish ? "Finish" : `Buoy ${this.i + 1}`; }
+  /** Metres still to row, along the course. */
+  get left() { const m = this.marks.slice(this.i).map(this.q); return this.view?.p ? m.reduce((d, p, i) => d + gap(i ? m[i - 1] : this.view.p, p), 0) : 0; }
   yaw(t, a, b, g) { this.head.turn(t, a, b, g); }
 
   fix(f) {

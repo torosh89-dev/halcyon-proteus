@@ -218,7 +218,7 @@ export function parseSplit(t) {
   const a = toNumber(p[0]), b = p[1] === "flat" ? 0 : toNumber(p.slice(1).join(" "));
   return a != null && b != null && a >= 1 && a <= 4 && b < 60 ? a * 60 + b : null;
 }
-const NUM = `((?:(?:\\d[\\d,.]*|\\b(?:${Object.keys(U).join("|")}|hundred|thousand|and)\\b)[\\s-]*)+)`;
+export const NUM = `((?:(?:\\d[\\d,.]*|\\b(?:${Object.keys(U).join("|")}|hundred|thousand|and)\\b)[\\s-]*)+)`;
 const FOCUS = { catch: "catch", reach: "catch", drive: "drive", legs: "drive", sequence: "drive", finish: "finish", layback: "finish", rhythm: "rhythm", ratio: "rhythm", slide: "rhythm", recovery: "rhythm", posture: "posture", balance: "posture" };
 const PATTERNS = [
   [/\b(restart|reset|go again on) (the )?(course|race|sprint)\b|\bgo again\b/, "again"],
@@ -227,7 +227,7 @@ const PATTERNS = [
   [/\bhow (was|did) (that|the|my) piece\b|\bpiece review\b|\breview (that|the) piece\b/, "review"],
   [/\bhow (am i|do i) look(ing)?\b|\bhow am i rowing\b|\bhow('?s| is) my (technique|stroke|rowing)\b|\bany (feedback|notes)\b|\bwhat should i (fix|work on)\b/, "technique"],
   [/\bmotivat|\bencourag|\bpump me up\b|\bkeep me going\b|\bi'?m (so |really )?(tired|dying|struggling|knackered|cooked|exhausted|hurting)\b|\bthis (hurts|is hard)\b|\bi can'?t (do|hold|keep)\b/, "motivate"],
-  [/\b(stop|cancel|end|finish) (the |this )?(piece|workout|interval)\b|\beasy( there)?$|\bwind down\b/, "stop"],
+  [/\b(stop|cancel|end|finish) (the |this )?(piece|workout|interval|race)\b|\beasy( there)?$|\bwind down\b/, "stop"],
   [/\b(what'?s|what is|tell me) (my |the )?split\b|^split$/, "q_split"],
   [/\b(what'?s|what is|tell me) (my |the )?(stroke )?rat(e|ing)\b|^rate$/, "q_rate"],
   [/\bhow far\b.*\b(buoy|boy|finish|turn)\b|\bwhere'?s? (is )?(the |my )?(next )?(buoy|boy|finish)\b/, "q_mark"],

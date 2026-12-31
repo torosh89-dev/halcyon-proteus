@@ -212,3 +212,6 @@ dialog .btn.go{margin-top:20px}
 #intro.gone{opacity:0;transition:opacity .25s}#intro.land{background:none;transition:none}#intro.land .acts{display:none}
 .intro #view,.intro #tabs{visibility:hidden}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.lock.hold div::before{transition:transform 1s linear!important}}
+.dial{display:block;padding-block:14px}.dial label{display:flex;justify-content:space-between;align-items:baseline}.dial output{font-weight:600;font-size:18px}.dial .ends{margin-top:8px;display:flex;justify-content:space-between}
+.dial input{-webkit-appearance:none;appearance:none;width:100%;height:44px;margin:4px 0 0;background:none;touch-action:pan-y}.dial input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--ink)}.dial input::-moz-range-track{height:4px;border-radius:2px;background:var(--ink)}
+.dial input::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:32px;margin-top:-14px;border:0;border-radius:52% 48% 50% 50%;background:var(--ink)}.dial input::-moz-range-thumb{width:32px;height:32px;border:0;border-radius:50%;background:var(--ink)}

@@ -48,11 +48,27 @@ The lettering is Fredoka (SIL Open Font License, `media/fredoka-OFL.txt`). `figu
 
 Tap a figure and it moves (`js/play.js`): the kingfisher dives, the snake snaps, the lion leaps, the seal claps, and Proteus changes shape. With Reduce Motion on, the movement is small.
 
+## Talking to Hal, and race plans
+
+Turn on **"Hey Hal"** on the Row screen and he listens for his name during a row and while you plan a race. Say "Hey Hal", wait for "Yes?", then speak, or say it all in one go: "Hey Hal, how far to go?" It is off until you turn it on. The first time downloads about 47 MB. After that it works with no signal, and what the microphone hears stays on the phone.
+
+Tell him the **race plan** beforehand, by voice, by typing or by tapping:
+
+- "I want to settle onto pace 200 metres in", "settle to rate 32 after 20 strokes"
+- "I want a wind into the finish" (300 metres to go unless you say where, sooner in a short race), "push for ten strokes halfway", "sprint in the last 100"
+- "My race is 2,000 metres", "read my race plan", "remove the push", "clear my race plan", "start the race"
+
+He makes each call as the boat gets there. In a beach sprint the plan waits for the turns, which always come first.
+
+**Race voice** in Settings is a slider with five steps: Robotic, Calm, Normal, Fired up and Real cox. A real cox counts calls in on the strokes ("In two, we settle! One!"), counts a power ten out loud and talks in the gaps, more often towards the finish. You can also say "be more like a cox" or "less emotion". The change is in his words, pace and loudness: the voice model can't act.
+
 ## Hal's voice
 
 Hal speaks with recorded phrases made by the free Kokoro voice model (`bm_fable`, Apache 2.0). They download once, on the first open, and then work with no signal. Settings > Hal shows the progress. Until they are saved, or for a line with no recording, the phone's own voice speaks.
 
-If you change what Hal says, `npm test` names any phrase that has no recording. `tools/record-voice.mjs` records the missing ones; its first lines say how.
+If you change what Hal says, `npm test` names any phrase that has no recording. `tools/record-voice.mjs` records the missing ones; its first lines say how. Add `--race` for the race plan and race voice lines.
+
+"Hey Hal" uses [Vosk](https://alphacephei.com/vosk/) (vosk-browser 0.0.8 and the small US English model 0.15, both Apache 2.0).
 
 ## Limits
 
@@ -74,6 +90,8 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 | `js/intro.js`, `js/art.js` | Logo intro; figures, wordmark and how they change shape |
 | `js/script.js` | Splits Hal's lines into phrases, and lists every phrase to record |
 | `js/voice.js`, `voice/` | Plays the recordings, joined up |
+| `js/plan.js`, `js/mood.js` | Race plans, and the five race voices |
+| `js/hear.js`, `js/ear.js`, `ear/` | "Hey Hal": what counts as his name, and the microphone |
 | `js/session.js` | One outing: pieces, laps, splits, Hal's answers |
 | `js/store.js` | Saved sessions, TCX/CSV export, unit import |
 | `js/app.js`, `app.css` | Screens |
