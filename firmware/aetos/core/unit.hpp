@@ -24,7 +24,7 @@ enum class Key { Start, Lap, Talk };
 struct Status { double battery = kNaN; bool card = true, sensor = true, bluetooth = true; };             // battery 0 to 1, NaN if not measured
 
 struct Settings {
-  int volume = 4, talk = 1, window = 3, turnAt = 5, rate = 0, split = 0; bool cox = false, steer = true; HeartDevice heart;
+  int volume = 4, talk = 1, window = 3, turnAt = 5, rate = 0, split = 0; bool cox = false, steer = true; HeartDevice heart; int heartLimit = 0;      // Hal speaks up above this. 0: never
   std::string write() const; void read(const std::string& text);
 };
 std::string writeCourse(const Course& c); Course readCourse(const std::string& text);

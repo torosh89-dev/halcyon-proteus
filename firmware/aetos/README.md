@@ -27,7 +27,7 @@ The microphone isn't used yet. Don't connect a bare lithium cell: use a protecte
 
 1. Install [ESP-IDF 5.4](https://docs.espressif.com/projects/esp-idf/en/v5.4.1/esp32s3/get-started/).
 2. In this folder run `idf.py build flash monitor`.
-3. Format a microSD card as FAT32. Copy `voice/hal.bin` and `voice/hal.json` from this repository to the top of the card.
+3. Format a microSD card as FAT32. Copy four files from this repository to the top of the card: `hal.bin` and `hal.json` from the main `voice` folder, and `heart.bin` and `heart.json` from `firmware/aetos/voice`.
 
 To try a bare board first, with nothing wired, run a practice sprint and read Hal's lines on the monitor. It ends with `BENCH PASS`:
 
@@ -53,7 +53,15 @@ Works with chest straps, armbands and watches that send heart rate over standard
 1. Put the strap on, or turn on heart rate broadcast on the watch.
 2. On the unit, open Settings, then Heart rate, and choose the device.
 
-It reconnects by itself after that. Heart rate shows while rowing and in the beach sprint, and is saved with every stroke, along with the average and highest. Straps that only use ANT+ won't work. Apple Watch, and Galaxy Watch, need an app that broadcasts heart rate.
+It reconnects by itself after that. Heart rate shows while rowing and in the beach sprint, and is saved with every stroke, along with the average and highest. Hal says it too:
+
+- Ask "What's my heart rate?" from the Talk menu, or press Talk for a summary that includes it.
+- After a piece he gives the average for that piece.
+- Set a heart limit in Settings and he tells you when you've been over it for 5 seconds, then again once you're back under. He repeats it at most once a minute, and stays quiet near a buoy.
+
+The limit is a number you choose. The unit doesn't work one out for you.
+
+Straps that only use ANT+ won't work. Apple Watch, and Galaxy Watch, need an app that broadcasts heart rate.
 
 Many watches change their Bluetooth address, so the unit finds those again by name. If a crewmate has the same model with the same name, it could pick up theirs: check the number, or use a strap.
 
@@ -67,7 +75,6 @@ Many watches change their Bluetooth address, so the unit finds those again by na
 
 ## Limits
 
-- Hal doesn't talk about heart rate, because it isn't in his recordings.
 - Heart rate is for training only. It isn't a medical reading.
 - Talk opens a list of questions. The unit doesn't understand speech yet.
 - The turn call is only as good as the GPS, usually a few metres out on open water.

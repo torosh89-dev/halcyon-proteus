@@ -29,13 +29,13 @@ class Pieces {
 };
 
 struct Config {
-  double window = 3; Chat chat = Chat::Normal; int callEvery = 30; bool autoExplain = true; double easyRate = 18, rate = 0, split = 0;
+  double window = 3; Chat chat = Chat::Normal; int callEvery = 30; bool autoExplain = true; double easyRate = 18, rate = 0, split = 0; int heartLimit = 0; bool heartChosen = false;      // limit 0: none
   Course course; double turnAt = 5; bool cox = false;
 };
 enum class Say { Call, Answer, Explain, Cue, Praise };
 struct Lap { double el, dist, time, len, split; };
 /** What the rower can ask from the Talk menu. Speech recognition, if added later, only has to call these. */
-enum class Ask { Split, Rate, Distance, Time, Summary, Technique, Explain, Drill, Review, Motivate, Stop, Less, More, WhereMark, MarkBuoy, MarkFinish, GoAgain, Repeat };
+enum class Ask { Split, Rate, Distance, Time, Summary, Technique, Explain, Drill, Review, Motivate, Stop, Less, More, WhereMark, MarkBuoy, MarkFinish, GoAgain, Repeat, Heart };
 
 class Session {
  public:
@@ -45,6 +45,7 @@ class Session {
   void imu(double t, Vec3 a);
   void yaw(double t, double deg) { if (nav) nav->setYaw(t, deg); }
   void fix(const Fix& f);
+  void heart(int bpm) { bpm_ = bpm; }                   // beats a minute, 0 if there's nothing recent. Set it before tick
   void tick(double t);                                  // about 10 times a second
   void pause(); void resume(); Lap lap();
   void ask(Ask a); void askAbout(const std::string& topic);
@@ -70,6 +71,7 @@ class Session {
   std::optional<StrokeDetector> det; std::vector<double> probe; double detSince = 0; std::optional<double> lastCatchSeen; SplitTracker gps; CueEngine cues; Lines review;
   std::map<std::string, double> explained; double rate, split; std::string focus; std::deque<std::string> deep; double speakingUntil = 0;
   struct Later { double at; std::string text; Say kind; }; std::vector<Later> later; OnTalk onTalk; OnStroke onStroke;
+  void watchHeart(); int bpm_ = 0, beats = 0; double beatSum = 0, nextBeat = 0, overSince = -1, limitSaid = -1e9; bool over = false;
   double shown = 0, lastStrokeT = -1e9; int lastCall = 0;
 };
 }  // namespace aetos

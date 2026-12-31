@@ -11,12 +11,13 @@
 #include "freertos/task.h"
 #include "voice.hpp"
 using namespace aetos;
-static i2s_chan_handle_t out; static VoiceIndex index_; static FILE* clips; static std::deque<Lines> waiting; static std::mutex lock; static SemaphoreHandle_t work; static std::atomic<int> turn{0}, level{4}; static std::atomic<bool> loaded{false};
+static i2s_chan_handle_t out; static VoiceIndex index_; static FILE* clips[2];        // Hal's main recordings, then the heart rate ones
+static std::deque<Lines> waiting; static std::mutex lock; static SemaphoreHandle_t work; static std::atomic<int> turn{0}, level{4}; static std::atomic<bool> loaded{false};
 struct Kept { std::string phrase; std::vector<int16_t> pcm; }; static std::vector<Kept> kept;          // the calls that can't be late are held ready to play
 
 static bool fetch(const std::string& phrase, std::vector<int16_t>& pcm) {
-  const auto* c = index_.find(phrase); if (!c || !clips || c->len > 200000) return false;
-  std::vector<uint8_t> raw(c->len); std::vector<int16_t> all; if (fseek(clips, c->at, SEEK_SET) || fread(raw.data(), 1, raw.size(), clips) != raw.size() || !decodeClip(raw.data(), raw.size(), all)) return false;
+  const auto* c = index_.find(phrase); if (!c || !clips[c->pack] || c->len > 200000) return false; FILE* f = clips[c->pack];
+  std::vector<uint8_t> raw(c->len); std::vector<int16_t> all; if (fseek(f, c->at, SEEK_SET) || fread(raw.data(), 1, raw.size(), f) != raw.size() || !decodeClip(raw.data(), raw.size(), all)) return false;
   const Trim t = trimSilence(all.data(), all.size(), 24000); pcm.assign(all.begin() + t.from, all.begin() + t.to); return !pcm.empty();
 }
 static void play(const int16_t* pcm, size_t n, int mine) {
@@ -24,8 +25,10 @@ static void play(const int16_t* pcm, size_t n, int mine) {
   for (size_t i = 0; i < n && turn == mine;) { size_t k = 0; for (; k < 480 && i < n; k++, i++) b[k] = pcm ? pcm[i] * gain / 256 : 0; size_t w; i2s_channel_write(out, b, k * 2, &w, 1000); }
 }
 static void load() {
-  FILE* f = fopen("/sd/hal.json", "r"); if (f) { static char b[1024]; size_t n; while ((n = fread(b, 1, sizeof b, f))) index_.feed(b, n); fclose(f); }
-  clips = fopen("/sd/hal.bin", "rb"); if (!index_.done() || !clips) { ESP_LOGE("voice", "Copy hal.json and hal.bin from the app's voice folder to the card. Hal is silent without them"); return; }
+  static const char* const FILES[2][2] = {{"/sd/hal.json", "/sd/hal.bin"}, {"/sd/heart.json", "/sd/heart.bin"}}; static char b[1024];
+  for (int i = 0; i < 2; i++) { if (!(clips[i] = fopen(FILES[i][1], "rb"))) continue; if (FILE* f = fopen(FILES[i][0], "r")) { size_t n; while ((n = fread(b, 1, sizeof b, f))) index_.feed(b, n, i); fclose(f); } }
+  if (!clips[1]) ESP_LOGW("voice", "Copy heart.json and heart.bin to the card to hear Hal talk about heart rate");
+  if (!index_.done() || !clips[0]) { ESP_LOGE("voice", "Copy hal.json and hal.bin from the app's voice folder to the card. Hal is silent without them"); return; }
   for (const char* p : {"three.", "two.", "one.", "turn.", "go!"}) { Kept k; k.phrase = p; if (fetch(p, k.pcm)) kept.push_back(std::move(k)); }
   loaded = true; ESP_LOGI("voice", "%u phrases ready", (unsigned)index_.size());
 }

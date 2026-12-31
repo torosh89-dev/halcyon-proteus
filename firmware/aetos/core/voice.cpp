@@ -9,13 +9,13 @@
 
 namespace aetos {
 static uint64_t hashOf(const std::string& s) { uint64_t h = 14695981039346656037ull; for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; } return h; }
-void VoiceIndex::feed(const char* p, size_t n) {
+void VoiceIndex::feed(const char* p, size_t n, int pack) {
   // States: 0 outside, 1 in a string, 2 after a string, 3 in the two numbers.
   for (const char* e = p + n; p < e; p++) {
     const char c = *p;
     if (st == 1) { if (esc) { key += c; esc = false; } else if (c == '\\') esc = true; else if (c == '"') st = 2; else key += c; }
     else if (st == 2) { if (c == '[') { st = 3; k = 0; num[0] = num[1] = 0; } else if (c == '"') { key.clear(); st = 1; } else if (c != ':' && c != ' ') st = 0; }
-    else if (st == 3) { if (c >= '0' && c <= '9') num[k] = num[k] * 10 + (c - '0'); else if (c == ',') k = 1; else if (c == ']') { clips.push_back({hashOf(key), {num[0], num[1]}}); st = 0; } }
+    else if (st == 3) { if (c >= '0' && c <= '9') num[k] = num[k] * 10 + (c - '0'); else if (c == ',') k = 1; else if (c == ']') { clips.push_back({hashOf(key), Clip(num[0], num[1], pack)}); st = 0; } }
     else if (c == '"') { key.clear(); st = 1; }
   }
 }

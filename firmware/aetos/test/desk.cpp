@@ -24,7 +24,8 @@ static string slurp(const string& p) { std::ifstream f(p, std::ios::binary); std
 
 int main(int, char** argv) {
   const string repo = argv[1]; pics = argv[2]; Desk d;
-  { const string j = slurp(repo + "/voice/hal.json"); for (size_t i = 0; i < j.size(); i += 777) d.voice.feed(j.data() + i, std::min<size_t>(777, j.size() - i)); CHECK(d.voice.done()); CHECK(d.voice.size() > 3400); auto c = d.voice.find("rate up."); CHECK(c && c->at == 0 && c->len == 4440); CHECK(!d.voice.find("never said")); }
+  { const string j = slurp(repo + "/voice/hal.json"); for (size_t i = 0; i < j.size(); i += 777) d.voice.feed(j.data() + i, std::min<size_t>(777, j.size() - i)); const string h = slurp(repo + "/firmware/aetos/voice/heart.json"), hb = slurp(repo + "/firmware/aetos/voice/heart.bin"); d.voice.feed(h.data(), h.size(), 1); CHECK(d.voice.done()); CHECK(d.voice.size() > 3700);
+    int tried = 0; for (int n = 40; n <= 220; n++) for (const char* p : {"heart rate ", "average heart rate "}) { auto c = d.voice.find(p + std::to_string(n) + "."); CHECK(c && c->pack == 1 && c->at + c->len <= hb.size()); std::vector<int16_t> pcm; if (c && n % 20 == 0) { tried++; CHECK(decodeClip((const uint8_t*)hb.data() + c->at, c->len, pcm)); const Trim t = trimSilence(pcm.data(), pcm.size(), 24000); CHECK(t.to - t.from > 12000 && t.to - t.from < 24000 * 5); } } CHECK(tried == 20); auto c = d.voice.find("rate up."); CHECK(c && c->pack == 0 && c->at == 0 && c->len == 4440); CHECK(!d.voice.find("never said")); }
   { // every line the phone app says in the recorded outings can be spoken from the card
     std::ifstream g(argv[3]); string l; int n = 0; while (std::getline(g, l)) if (l[0] == 'K') { std::istringstream i(l.substr(2)); string p; while (std::getline(i, p, '|')) { n++; if (!d.voice.find(p)) d.missing[p]++; } } CHECK(n > 200); }
   { // recordings decode to sensible speech, and the trimmed sound isn't empty
@@ -48,6 +49,14 @@ int main(int, char** argv) {
   CHECK(!d.looking); pick(5); pick(7); CHECK(u.page == Unit::Page::Heart && d.looking); shot(u, "heart-search"); beat(0, {A, B}); u.press(Key::Lap); beat(0, {B2, A}); shot(u, "heart-found"); u.press(Key::Start);
   CHECK(!d.looking && d.using_.id == B.id && u.set.heart.name == "Forerunner"); { Settings again; again.read(d.files["settings.txt"]); CHECK(again.heart.id == B.id && again.heart.name == "Forerunner"); } wait(4); beat(64); shot(u, "heart-settings");
   u.press(Key::Start); CHECK(d.looking); u.press(Key::Start); CHECK(d.using_.id.empty() && u.set.heart.id.empty() && !d.looking); u.press(Key::Start); u.press(Key::Start); CHECK(u.page == Unit::Page::Settings); u.press(Key::Talk); CHECK(u.page == Unit::Page::Home);
+
+  { // Hal on heart rate: asked, in the summary, after a piece, and over the limit
+    Desk h; h.voice = d.voice; h.files["settings.txt"] = "heart=0-a0b1c2d3e4f5\nheart_name=Strap\nheart_limit=150\n"; Unit v(h); CHECK(v.set.heartLimit == 150); double x = 0; auto run = [&](int secs, int bpm) { for (int i = 0; i < secs * 10; i++) { x += 0.1; HeartNow n; n.bpm = bpm; n.at = bpm ? x : -1e9; v.heart(n); v.tick(x); } };
+    auto count = [&](const string& t) { int n = 0; for (auto& s : h.said) n += s.find(t) != string::npos; return n; }; auto ask = [&](Unit& q) { q.press(Key::Talk, true); for (int i = 0; i < 3; i++) q.press(Key::Lap); q.press(Key::Start); };
+    run(1, 0); for (int i = 0; i < 3; i++) v.press(Key::Lap); v.press(Key::Start); run(30, 0); ask(v); CHECK(count("No heart rate yet.") == 1); run(30, 142); ask(v); CHECK(h.said.back() == "Heart rate 142."); v.press(Key::Talk); CHECK(h.said.back().find(". Heart rate 142.") != string::npos); CHECK(count("over your limit") == 0);
+    run(3, 155); run(5, 149); CHECK(count("over your limit") == 0); run(40, 156); CHECK(count("Your heart rate is over your limit. Ease off.") == 1); run(40, 156); CHECK(count("over your limit") == 2); run(20, 149); CHECK(count("Back under") == 0); run(20, 146); CHECK(count("Back under your limit.") == 1); run(120, 146); CHECK(count("Back under") == 1);
+    const_cast<Session*>(v.session())->start({Kind::Time, 60}); run(100, 171); CHECK(count("Average heart rate 171.") == 1); for (auto& m : h.missing) d.missing[m.first] += m.second;
+    Desk n; Unit w(n); w.tick(1); for (int i = 0; i < 3; i++) w.press(Key::Lap); w.press(Key::Start); w.tick(2); ask(w); CHECK(!n.said.empty() && n.said.back() == "No heart monitor chosen."); }
 
   // Practice row
   pick(3); CHECK(u.rowing()); wait(70); shot(u, "row"); CHECK(u.session()->strokes.size() > 18); u.press(Key::Talk); CHECK(d.heard("metres in 1 minute")); shot(u, "row-says"); u.press(Key::Talk, true); shot(u, "ask"); u.press(Key::Start); CHECK(u.page == Unit::Page::Row); wait(120);

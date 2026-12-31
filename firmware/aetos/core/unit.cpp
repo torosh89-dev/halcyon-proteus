@@ -10,18 +10,18 @@ static const Workout WORKOUTS[] = {{Kind::Distance, 500}, {Kind::Distance, 1000}
 static string amount(Kind k, double n) { return k == Kind::Distance ? commas(rnd(n)) + " m" : k == Kind::Time ? to_string(rnd(n / 60)) + " min" : to_string(rnd(n)) + " strokes"; }
 static string label(const Workout& w) { return (w.reps > 1 ? to_string(w.reps) + " x " : "") + amount(w.kind, w.amount) + (w.reps > 1 ? ", " + fmtTime(w.rest) + " rest" : ""); }
 struct Q { const char* text; Ask ask; };
-static const Q QUESTIONS[] = {{"How's my technique?", Ask::Technique}, {"Why? Explain it", Ask::Explain}, {"Give me a drill", Ask::Drill}, {"Where's the buoy?", Ask::WhereMark}, {"Motivate me", Ask::Motivate}, {"How was that piece?", Ask::Review}, {"Mark a buoy here", Ask::MarkBuoy}, {"Mark the finish here", Ask::MarkFinish}, {"Go again", Ask::GoAgain}, {"Stop the piece", Ask::Stop}, {"Say that again", Ask::Repeat}, {"Talk less", Ask::Less}, {"Talk more", Ask::More}};
+static const Q QUESTIONS[] = {{"How's my technique?", Ask::Technique}, {"Why? Explain it", Ask::Explain}, {"Give me a drill", Ask::Drill}, {"What's my heart rate?", Ask::Heart}, {"Where's the buoy?", Ask::WhereMark}, {"Motivate me", Ask::Motivate}, {"How was that piece?", Ask::Review}, {"Mark a buoy here", Ask::MarkBuoy}, {"Mark the finish here", Ask::MarkFinish}, {"Go again", Ask::GoAgain}, {"Stop the piece", Ask::Stop}, {"Say that again", Ask::Repeat}, {"Talk less", Ask::Less}, {"Talk more", Ask::More}};
 static const char* TALK[] = {"Quiet", "Normal", "Chatty"};
 
 string Settings::write() const {
-  char b[280]; snprintf(b, sizeof b, "volume=%d\ntalk=%d\nwindow=%d\nturn_at=%d\ntarget_rate=%d\ntarget_split=%d\ncox=%d\narrow=%d\nheart=%.20s\nheart_name=%.22s\n", volume, talk, window, turnAt, rate, split, cox, steer, heart.id.c_str(), heart.name.c_str()); return b;
+  char b[300]; snprintf(b, sizeof b, "volume=%d\ntalk=%d\nwindow=%d\nturn_at=%d\ntarget_rate=%d\ntarget_split=%d\ncox=%d\narrow=%d\nheart=%.20s\nheart_name=%.22s\nheart_limit=%d\n", volume, talk, window, turnAt, rate, split, cox, steer, heart.id.c_str(), heart.name.c_str(), heartLimit); return b;
 }
 void Settings::read(const string& text) {
   std::istringstream in(text); string l; auto in_ = [](int v, int a, int b) { return std::min(std::max(v, a), b); };
   while (std::getline(in, l)) {
     const auto e = l.find('='); if (e == string::npos) continue; const string k = l.substr(0, e); const int v = atoi(l.c_str() + e + 1);
     if (k == "volume") volume = in_(v, 0, 5); if (k == "talk") talk = in_(v, 0, 2); if (k == "window") window = in_(v, 1, 10); if (k == "turn_at") turnAt = in_(v, 3, 12);
-    if (k == "target_rate") rate = v >= 14 && v <= 50 ? v : 0; if (k == "target_split") split = v >= 75 && v <= 240 ? v : 0; if (k == "cox") cox = v; if (k == "arrow") steer = v;
+    if (k == "target_rate") rate = v >= 14 && v <= 50 ? v : 0; if (k == "target_split") split = v >= 75 && v <= 240 ? v : 0; if (k == "cox") cox = v; if (k == "arrow") steer = v; if (k == "heart_limit") heartLimit = v >= 100 && v <= 220 ? v : 0;
     const string x = l.substr(e + 1); if (k == "heart") heart.id = x.size() >= 14 && x[1] == '-' ? x.substr(0, 14) : ""; if (k == "heart_name") heart.name = heartName(x.data(), x.size());
   }
 }
@@ -56,6 +56,7 @@ void Unit::heart(const HeartNow& h) {
 }
 void Unit::tick(double t) {
   const double dt = now ? std::min(t - now, 0.5) : 0.1; now = t; if (!s) return;
+  s->heart(bpm());
   if (sim) {
     const auto rest = s->pieces.phase == Pieces::Phase::Rest;
     sim->run(dt, beach ? Simulator::Plan{34, 1.3, 4.2} : rest ? Simulator::Plan{0, 2, 0} : Simulator::Plan{std::fmod(sim->t, 200) < 100 ? 20.0 : 27.0, std::fmod(sim->t, 160) < 80 ? 1.2 : 2.2, 4},
@@ -79,7 +80,7 @@ void Unit::onStroke(const Rec& r) {
 }
 void Unit::flushStrokes() { if (pending.empty() || sim) { pending.clear(); unsaved = 0; return; } if (hw.append(dir + "/strokes.csv", pending)) { pending.clear(); } else { saved = false; if (pending.size() > 200000) pending.clear(); } unsaved = 0; }
 void Unit::beginRow(bool practice, bool onCourse, const Workout* w) {
-  Config c; c.window = set.window; c.chat = (Chat)set.talk; c.rate = set.rate; c.split = set.split; c.turnAt = set.turnAt; c.cox = set.cox; beach = onCourse; sim.reset(); saved = true; pending.clear(); unsaved = 0; caption.clear(); beatSum = nextBeat = 0; beats = beatMax = 0;
+  Config c; c.window = set.window; c.chat = (Chat)set.talk; c.rate = set.rate; c.split = set.split; c.turnAt = set.turnAt; c.cox = set.cox; c.heartLimit = set.heartLimit; c.heartChosen = !set.heart.id.empty(); beach = onCourse; sim.reset(); saved = true; pending.clear(); unsaved = 0; caption.clear(); beatSum = nextBeat = 0; beats = beatMax = 0;
   if (practice) sim = std::make_unique<Simulator>(60, 11);
   if (onCourse) {
     if (practice) { Mark o; o.lat = sim->lat; o.lon = sim->lon; sim->head = 60 * kRad; const double r = 60 * kRad; auto p = [&](double d, double x) { return unproject(o, {d * std::sin(r) + x * std::cos(r), d * std::cos(r) - x * std::sin(r)}); }; c.course.buoys = {p(85, 6), p(170, -6), p(250, 0)}; c.course.buoys[2].side = Side::Stroke; c.course.finish = p(-2, 0); }
@@ -116,7 +117,7 @@ std::vector<string> Unit::items() const {
     case Page::Home: return {"Row", "Workout", "Beach sprint", "Practice row", "Practice sprint", "Settings"};
     case Page::Workout: for (auto& w : WORKOUTS) v.push_back(label(w)); return v;
     case Page::Course: return {"Race it", "Mark a buoy here", "Mark the finish here", "Remove the last mark", "Clear the course"};
-    case Page::Settings: return {"Volume: " + (set.volume ? to_string(set.volume) : string("off")), string("Hal: ") + TALK[set.talk], "Target rate: " + (set.rate ? to_string(set.rate) : string("none")), "Target split: " + (set.split ? fmtSplit(set.split) : string("none")), string("Facing: ") + (set.cox ? "forward (cox)" : "backward (rower)"), "Call the turn at: " + to_string(set.turnAt) + " m", string("Buoy arrow: ") + (set.steer ? "on" : "off"), "Heart rate: " + (set.heart.id.empty() ? string("none") : set.heart.name.empty() ? "chosen" : set.heart.name)};
+    case Page::Settings: return {"Volume: " + (set.volume ? to_string(set.volume) : string("off")), string("Hal: ") + TALK[set.talk], "Target rate: " + (set.rate ? to_string(set.rate) : string("none")), "Target split: " + (set.split ? fmtSplit(set.split) : string("none")), string("Facing: ") + (set.cox ? "forward (cox)" : "backward (rower)"), "Call the turn at: " + to_string(set.turnAt) + " m", string("Buoy arrow: ") + (set.steer ? "on" : "off"), "Heart rate: " + (set.heart.id.empty() ? string("none") : set.heart.name.empty() ? "chosen" : set.heart.name), "Heart limit: " + (set.heartLimit ? to_string(set.heartLimit) : string("none"))};
     case Page::Heart: for (auto& d : beat.found) v.push_back(d.name.empty() ? "Unnamed " + d.id.substr(10) : d.name); v.push_back(set.heart.id.empty() ? "Back" : "Disconnect and forget"); return v;
     case Page::Ask: for (auto& q : QUESTIONS) v.push_back(q.text); return v;
     default: return v;
@@ -147,6 +148,7 @@ void Unit::choose() {
     }
     case Page::Settings:
       if (at == 7) { go(Page::Heart); break; }
+      if (at == 8) set.heartLimit = !set.heartLimit ? 130 : set.heartLimit >= 200 ? 0 : set.heartLimit + 5;
       if (at == 0) set.volume = (set.volume + 1) % 6; if (at == 1) set.talk = (set.talk + 1) % 3; if (at == 2) set.rate = !set.rate ? 18 : set.rate >= 40 ? 0 : set.rate + 2;
       if (at == 3) set.split = !set.split ? 100 : set.split >= 160 ? 0 : set.split + 5; if (at == 4) set.cox = !set.cox; if (at == 5) set.turnAt = set.turnAt == 3 ? 5 : set.turnAt == 5 ? 8 : set.turnAt == 8 ? 12 : 3; if (at == 6) set.steer = !set.steer;
       saveSettings(); if (at == 0 && set.volume) hw.speak({"that's it."}, "", true);

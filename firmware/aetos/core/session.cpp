@@ -96,7 +96,18 @@ void Session::stroke(const Stroke& e) {
 }
 string Session::numbers() const {
   std::vector<double> s, r; for (auto& x : tail(6)) { s.push_back(x.split); r.push_back(x.rate); }
-  return saySplit(median(s)) + ", rate " + to_string(rnd(median(r))) + ".";
+  return saySplit(median(s)) + ", rate " + to_string(rnd(median(r))) + "." + (bpm_ ? " Heart rate " + to_string(bpm_) + "." : "");
+}
+/** Once a second: the average for the piece, and a word if it stays over the limit for 5 seconds. Reminds every minute at most, and stays quiet near a buoy. */
+void Session::watchHeart() {
+  if (now < nextBeat) return;
+  nextBeat = now + 1; if (!bpm_) { overSince = -1; return; }
+  if (pieces.active()) { beats++; beatSum += bpm_; }
+  if (!cfg.heartLimit) return;
+  if (bpm_ <= cfg.heartLimit) overSince = -1; else if (overSince < 0) overSince = now;
+  if (now < speakingUntil || pieces.phase == Pieces::Phase::Pending || (nav && !nav->done && (nav->count < 4 || (nav->view && nav->view->dist < 60)))) return;
+  if (overSince >= 0 && now - overSince >= 5 && now - limitSaid >= 60) { over = true; limitSaid = now; say("Your heart rate is over your limit. Ease off.", Say::Call); }
+  else if (over && bpm_ <= cfg.heartLimit - 3) { over = false; say("Back under your limit.", Say::Call); }
 }
 
 void Session::tick(double t) {
@@ -108,6 +119,7 @@ void Session::tick(double t) {
     if (n.ran) { auto& run = nav->runs.back(); say("Finished. " + sayTime(std::floor(run.time)) + ".", Say::Call); std::vector<double> r; for (auto& x : strokes) if (x.t >= now - run.time) r.push_back(x.rate); run.rate = mean(r); }
   }
   auto p = pieces.tick(state()); if (!p.call.empty()) say(p.call, Say::Call); if (p.result) pieceDone(*p.result);
+  watchHeart();
   std::vector<Later> due, wait; for (auto& l : later) (l.at > t ? wait : due).push_back(l);
   later = std::move(wait); for (auto& l : due) emit(l.text, l.kind);
   if (resting() && !pieces.active() && t >= speakingUntil + 0.4) {
@@ -119,7 +131,7 @@ void Session::tick(double t) {
 void Session::pieceDone(Result r) {
   const std::vector<Rec> s(strokes.begin() + std::min((size_t)r.n0, strokes.size()), strokes.end()); std::vector<double> v; for (auto& x : s) v.push_back(x.rate);
   r.rate = mean(v); pieces.results.back().rate = r.rate; review = pieceReview(s);
-  say(string(r.stopped ? "Piece stopped." : "Piece done.") + " " + to_string(rnd(r.dist)) + " metres in " + sayTime(r.time) + ". Average " + saySplit(r.split) + (s.empty() ? "" : ", rate " + to_string(rnd(r.rate))) + ".", Say::Call);
+  say(string(r.stopped ? "Piece stopped." : "Piece done.") + " " + to_string(rnd(r.dist)) + " metres in " + sayTime(r.time) + ". Average " + saySplit(r.split) + (s.empty() ? "" : ", rate " + to_string(rnd(r.rate))) + "." + (beats > 5 ? " Average heart rate " + to_string(rnd(beatSum / beats)) + "." : ""), Say::Call); beats = 0; beatSum = 0;
   deep.assign(review.begin(), review.end());
 }
 Lap Session::lap() {
@@ -166,6 +178,7 @@ void Session::ask(Ask a) {
     case Ask::MarkBuoy: mark(false); break;
     case Ask::MarkFinish: mark(true); break;
     case Ask::GoAgain: if (nav) { nav->reset(); reply("Course ready. Go when you're ready."); } else reply("No course marked yet."); break;
+    case Ask::Heart: reply(bpm_ ? "Heart rate " + to_string(bpm_) + "." : cfg.heartChosen ? "No heart rate yet." : "No heart monitor chosen."); break;
     case Ask::Repeat: reply(lastLine.empty() ? "I haven't said anything yet." : lastLine); break;
   }
 }
