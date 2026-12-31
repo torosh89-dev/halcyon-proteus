@@ -2,7 +2,7 @@
 import math
 import unittest
 
-from geometry import SENSOR, FOCAL, Steady, angles, camera_range, contacts, half_view, window
+from geometry import HEIGHT, SENSOR, FOCAL, Steady, angles, camera_range, contacts, half_view, window
 from level import Level, decode
 from tf03 import parse
 
@@ -55,6 +55,16 @@ class Geometry(unittest.TestCase):
         c = contacts([side, ahead], 19.5, w, .32)
         self.assertEqual([k["l"] for k in c], [0, 1])
         self.assertEqual(c[1]["r"], 19.5)
+
+    def test_width_is_sent_for_things_that_vary(self):
+        w = window(1.5)
+        c = contacts([(*seen(20, .7, .32, w, 12), "pier", .8), (*seen(20, .6, .32, w, 1), "buoy", .8)], None, w, .32, net=640)
+        self.assertLess(abs(c[0]["w"] - 6), 3)
+        self.assertNotIn("w", c[1])
+
+    def test_every_label_has_a_height(self):
+        from boweye import KIND
+        self.assertLessEqual(set(KIND.values()), set(HEIGHT))
 
     def test_lidar_alone_still_counts(self):
         c = contacts([], 14.0, window(1.5), .32)

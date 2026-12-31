@@ -3,12 +3,12 @@ import test from "node:test"; import assert from "node:assert/strict";
 import { Lookout, River, REACH, words } from "../js/ahead.js"; import { Session } from "../js/session.js"; import { Simulator } from "../js/signal.js"; import { canLink, eyeURL } from "../js/link.js";
 const rad = Math.PI / 180;
 /** Row at `speed` past one thing at (x, y) moving (u, v) over the ground; returns what was said, with seconds left to reaching it. */
-function pass({ k = "log", x, y, u = 0, v = 0, speed = 4, far = 40, lidar = false, seed = 3, noise = 1 }) {
+function pass({ k = "log", x, y, u = 0, v = 0, speed = 4, far = 40, lidar = false, seed = 3, noise = 1, w }) {
   const L = new Lookout(), r = new River(seed), said = []; let t = 0, near = 99;
   while (y > -5 && t < 60) {
     t += 0.1; x += u * 0.1; y += (v - speed) * 0.1; const d = Math.hypot(x, y), b = Math.atan2(x, y) / rad; near = Math.min(near, d); const s = lidar && Math.abs(b) < 1.5 ? 0.3 : 0.15 * d + 0.5;
-    L.move(t, speed); L.hear(t, { v: 1, fov: 22, ok: true, c: d < far && Math.abs(b) < 22 && r.rnd() > 0.25 ? [{ b: b + r.gauss(0.4 * noise), r: Math.max(1, d + r.gauss(s * 0.7 * noise)), s, k, p: 0.7 }] : [] });
-    const w = L.tick(t, speed); if (w) said.push({ ...w, t, left: y / (speed - v) });
+    L.move(t, speed); L.hear(t, { v: 1, fov: 22, ok: true, c: d < far && Math.abs(b) < 22 && r.rnd() > 0.25 ? [{ b: b + r.gauss(0.4 * noise), r: Math.max(1, d + r.gauss(s * 0.7 * noise)), s, k, p: 0.7, w }] : [] });
+    const l = L.tick(t, speed); if (l) said.push({ ...l, t, left: y / (speed - v) });
   }
   return { said, L, near };
 }
@@ -78,4 +78,26 @@ test("rough water and a dead motion sensor are spoken, calm water isn't", () => 
   const run = f => { const L = new Lookout(), a = []; for (let i = 0; i < 600; i++) { L.hear(i / 10, { v: 1, ok: true, c: [], ...f(i) }); const w = L.tick(i / 10, 4); if (w) a.push(w.text); } return a; };
   assert.deepEqual(run(() => ({ level: true, sea: 3 })), []); assert.deepEqual(run(() => ({ level: null, sea: null })), []);
   assert.deepEqual(run(() => ({ level: true, sea: 5 })), ["It's too rough for the bow eye. Look round."]); assert.deepEqual(run(i => ({ level: i < 99, sea: null })), ["The bow eye's motion sensor has stopped. Look round."]);
+});
+test("fixed dangers in the path are named and called in time", () => {
+  for (const [k, name] of [["rock", "Rocks"], ["post", "Post"], ["pier", "Pier"], ["debris", "Debris"], ["hazard", "Hazard"]]) for (let seed = 1; seed <= 20; seed++) {
+    const { said } = pass({ k, x: 0.5, y: 60, seed }); assert.ok(said[0]?.left > 5, `${k} seed ${seed}: ${said[0]?.left}`); assert.ok(said[0].text.startsWith(`${name} ahead`), said[0].text); assert.ok(said.some(s => s.level === 2), `${k} seed ${seed}`);
+  }
+});
+test("a weir is called much earlier than anything else", () => {
+  for (let seed = 1; seed <= 20; seed++) { const { said } = pass({ k: "weir", x: 3, y: 160, far: 110, w: 15, seed }); assert.ok(said[0]?.left > 18, `seed ${seed}: ${said[0]?.left}`); assert.match(said[0].text, /^Weir ahead/); assert.ok(said.some(s => s.level === 2 && s.left > 9), `seed ${seed}`); }
+});
+test("a bridge is called but is never an emergency", () => {
+  for (let seed = 1; seed <= 20; seed++) { const { said } = pass({ k: "bridge", x: 0, y: 120, far: 80, w: 20, seed }); assert.ok(said.length >= 1, `seed ${seed}`); assert.ok(said.every(s => s.level === 1), `seed ${seed}`); assert.match(said[0].text, /^Bridge ahead/); }
+});
+test("a boat under a bridge is still called, and called first", () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const L = new Lookout(), r = new River(seed); let t = 0, y = 80, first = null;
+    while (y > 0) { t += 0.1; y -= 0.8; const c = [["bridge", y + 4, 20], ["boat", y, undefined]].filter(([, d]) => d < 70).map(([k, d, w]) => ({ b: r.gauss(0.4), r: d + r.gauss(0.08 * d), s: 0.15 * d + 0.5, k, p: 0.7, w })); L.hear(t, { v: 1, fov: 22, ok: true, c: r.rnd() > 0.25 ? c : [] }); const l = L.tick(t, 4); if (l && /Boat/.test(l.text)) first ??= y / 8; }
+    assert.ok(first > 3.5, `seed ${seed}: ${first}`);
+  }
+});
+test("a pier along the bank is quiet, one that reaches into the path isn't", () => {
+  let quiet = 0, calls = 0; for (let seed = 1; seed <= 40; seed++) { quiet += !pass({ k: "pier", x: 11, y: 60, w: 2, seed }).said.length; calls += pass({ k: "pier", x: 9, y: 60, w: 8, seed }).said.length > 0; }
+  assert.ok(quiet >= 36, `${quiet} of 40 quiet`); assert.ok(calls >= 38, `${calls} of 40 called`);
 });

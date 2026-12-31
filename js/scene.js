@@ -19,7 +19,10 @@ function shell(angle, dip) {
   }
   const lean = angle / 58 * -.3; return f.concat(box(-.2, -4.35 + lean, .35, .2, -4.05 + lean * 1.4, 1), box(-.11, -4.32 + lean * 1.6, 1.02, .11, -4.08 + lean * 1.6, 1.3));
 }
-const SHAPES = { boat: () => shell(0, .15).map(f => f.map(([x, y, z]) => [x, y + 4, z])), log: () => drum(.22, 1.5, .06), buoy: () => cone(.45, 1.1), person: () => [...box(-.14, -.14, 0, .14, .14, .32), ...box(-.35, -.1, -.05, .35, .1, .08)], bird: () => cone(.2, .4), object: () => box(-.5, -.5, 0, .5, .5, .6) };
+const SHAPES = { boat: () => shell(0, .15).map(f => f.map(([x, y, z]) => [x, y + 4, z])), log: () => drum(.22, 1.5, .06), buoy: () => cone(.45, 1.1), person: () => [...box(-.14, -.14, 0, .14, .14, .32), ...box(-.35, -.1, -.05, .35, .1, .08)], bird: () => cone(.2, .4), object: () => box(-.5, -.5, 0, .5, .5, .6),
+  debris: () => [...box(-.4, -.2, 0, .1, .2, .22), ...box(.2, .1, 0, .5, .4, .15)], rock: () => [...cone(.8, .7), ...cone(.45, .4).map(f => f.map(([x, y, z]) => [x + .9, y - .3, z]))], post: () => box(-.12, -.12, 0, .12, .12, 1.5),
+  pier: w => [...box(-w, -.8, .45, w, .8, .6), ...[-.9, 0, .9].flatMap(s => box(s * w - .1, -.7, 0, s * w + .1, -.5, .45))], weir: w => [...box(-w, -.3, 0, w, .3, .15), ...box(-w, -.9, 0, w, -.5, .05)],
+  bridge: w => [...box(-w, -1, 2.6, w, 1, 3), ...[-1, 0, 1].flatMap(s => box(s * w * .92 - .3, -.8, 0, s * w * .92 + .3, .8, 2.6))], hazard: () => box(-.5, -.5, 0, .5, .5, .6) };
 
 export class Scene {
   constructor(canvas) { this.c = canvas; this.g = canvas.getContext("2d"); this.view = "behind"; this.f = 0; this.run = 0; this.last = 0; canvas.addEventListener("click", () => this.flip()); }
@@ -43,8 +46,8 @@ export class Scene {
     const solids = [], add = (faces, x, y, col, alpha, lift = 0) => { for (const f of faces) { const v = f.map(p => cam([p[0] + x, p[1] + y, p[2] + lift])); if (v.some(p => p[2] < .5)) continue; const [a, b, e] = f, u = b.map((t, i) => t - a[i]), w = e.map((t, i) => t - a[i]), nz = Math.abs(u[0] * w[1] - u[1] * w[0]), l = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], nz) || 1; solids.push({ v, z: v.reduce((t, p) => t + p[2], 0) / v.length, lit: nz / l, col, alpha }); } };
     for (const t of s.tracks) {
       const seen = s.now - t.seen < 1, col = t.level === 2 ? red : ink, al = !live ? .25 : seen ? 1 : .4, e = Math.min(t.sd, 9);
-      g.globalAlpha = al * (t.level ? .32 : .13); g.fillStyle = t.level ? red : ink; const b = Math.atan2(t.x, t.y), w = .7 + KINDS[t.k].half * .6; if (path(round(20, 1, (u, v) => { const X = u * w, Y = v * (w + e * .7); return [t.x + X * Math.cos(b) + Y * Math.sin(b), t.y - X * Math.sin(b) + Y * Math.cos(b), 0]; }))) g.fill();       // where it could be: longer when range is a guess
-      add(SHAPES[t.k](), t.x, t.y, col, al);
+      g.globalAlpha = al * (t.level ? .32 : .13); g.fillStyle = t.level ? red : ink; const b = Math.atan2(t.x, t.y), w = .7 + Math.min(t.half, 10) * .6; if (path(round(20, 1, (u, v) => { const X = u * w, Y = v * (w + e * .7); return [t.x + X * Math.cos(b) + Y * Math.sin(b), t.y - X * Math.sin(b) + Y * Math.cos(b), 0]; }))) g.fill();       // where it could be: longer when range is a guess
+      add(SHAPES[t.k](Math.min(Math.max(t.half, 1), 10)), t.x, t.y, col, al);
     }
     add(shell(sweep(s.phase, s.drive), s.phase < s.drive ? 0 : .3), 0, 0, ink, 1);
     solids.sort((a, b) => b.z - a.z); for (const o of solids) { const p = o.v.map(px); g.beginPath(); p.forEach((k, i) => i ? g.lineTo(...k) : g.moveTo(...k)); g.closePath(); g.globalAlpha = o.alpha; g.fillStyle = paper; g.fill(); g.globalAlpha = o.alpha * (.95 - .5 * o.lit); g.fillStyle = g.strokeStyle = o.col; g.fill(); g.globalAlpha = o.alpha; g.lineWidth = 1; g.stroke(); }

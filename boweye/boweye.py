@@ -34,7 +34,7 @@ CONFIG = {
     "lidar": None,   # "/dev/serial0" if you fit one
 }
 # The stock model knows everyday things. It has NO label for logs: that needs a model trained on pictures of them.
-KIND = {"boat": "boat", "person": "person", "bird": "bird", "log": "log", "debris": "log", "buoy": "buoy", "surfboard": "object"}
+KIND = {k: k for k in ("log", "debris", "buoy", "boat", "person", "bird", "rock", "pier", "weir", "bridge", "post", "hazard")} | {"surfboard": "object"}
 
 
 class Lidar(threading.Thread):
@@ -186,7 +186,7 @@ async def serve(cfg, pretend):
                 if now - blind > 1:
                     msg.update(ok=False, why=why)
                 else:
-                    msg["c"] = contacts(boxes, lidar.now if lidar else None, win, cfg["height"], yaw=cfg["yaw"], **tilt)
+                    msg["c"] = contacts(boxes, lidar.now if lidar else None, win, cfg["height"], yaw=cfg["yaw"], net=eye.size[0], **tilt)
             await hub.send(msg)
 
 
