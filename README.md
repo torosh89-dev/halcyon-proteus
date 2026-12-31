@@ -38,6 +38,23 @@ Turn it on under **Camera** on the Row screen. Hal finds the rower's body in eac
 
 The body finder in `pose/` is Google's MediaPipe Pose Landmarker (lite), Apache 2.0. Phones fetch its 20 MB only when the camera is first used.
 
+## Bow eye (optional extra)
+
+Rowers can't see where they're going. The bow eye is a small camera pod behind the bow ball that tells the Proteus unit what's ahead. Turn it on under **Bow eye** on the Row screen; **Simulated row** shows it with no hardware.
+
+- The **Around** page draws your boat from behind, with what's ahead of it. Tap to look from above. Left and right are swapped, as in a mirror, so things appear on the side where you'd turn to look. Settings > Phone faces > Cox swaps them back.
+- On every page, a red outline means something is under 12 seconds away and in your path. Solid red with "Hold it up!" means under 6.
+- The pale shape under each object is where it could be. It's long when the range is a guess.
+- If the pod can't be found, stops, can't see, or loses its lidar, the page and Hal say so.
+
+**It is an aid, not a lookout. Keep looking round.** It has never been on the water. It can miss low logs, swimmers, and anything in glare, fog or the dark. No warning doesn't mean clear water.
+
+**Flat, sheltered water only.** In waves the bow pitches, which throws the ranges off and sets off false "Hold it up!" warnings. A motion sensor in the pod is meant to allow for that, but it has only been simulated, so it isn't ready for coastal rowing. Proteus says so if the pitching gets too much. With no GPS it assumes 4 m/s, and says so.
+
+It works on the Proteus unit, which opens the app from `http://localhost`. The iPhone app can't connect, because Safari won't let an https page talk to a device on the boat's own Wi-Fi.
+
+Building it, the parts list and costs: [`boweye/README.md`](boweye/README.md).
+
 ## Look and intro
 
 Everything comes from the logo intro, `media/intro.mp4`: paper, one ink, round lettering, and the figures, which were traced from the film into `js/art.js`. The intro plays each time the app opens, and its last drop of ink becomes the Start button. iPhones only allow sound after a tap, so it opens silent with a Sound on button. In Low Power Mode or with Reduce Motion on, the phone won't start it, so the logo shows with a Play intro button. Coming back after half an hour also counts as opening. Settings > Opening turns it off or plays it with sound.
@@ -59,11 +76,12 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 - Body technique cues need the camera on (see above), or a session's `strokes.csv` from the unit, imported in the Log.
 - The turn call is only as good as the phone's GPS, usually 3 to 5 m out on open water. Marks and times carry the same error.
 - iPhones don't tell web apps about volume-button presses, so buoys are marked by tapping the screen, by voice or with a Bluetooth clicker.
+- Hazard warnings have no recordings yet, so they use the device's own voice. They beep first, even with Hal muted or no voice at all.
 - Tested with simulated and replayed signals, not yet in a boat. Check the first outings against a rowing device you trust.
 
 ## Develop
 
-`npm start` serves http://localhost:5190. `npm test` runs the engine and voice tests.
+`npm start` serves http://localhost:5190. `npm test` runs the engine and voice tests. `python3 -m unittest discover -s boweye` tests the pod.
 
 | File | What |
 |---|---|
@@ -74,4 +92,7 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 | `js/voice.js`, `voice/` | Plays the recordings, joined up |
 | `js/session.js` | One outing: pieces, laps, splits, Hal's answers |
 | `js/store.js` | Saved sessions, TCX/CSV export, unit import |
+| `js/ahead.js` | Bow eye: tracks, warnings, the simulated river |
+| `js/link.js`, `js/scene.js` | Bow eye: radio link; the 3D view |
+| `boweye/` | The pod's own program, tests, parts and set-up |
 | `js/app.js`, `app.css` | Screens |

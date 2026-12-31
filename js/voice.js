@@ -46,6 +46,13 @@ async function clip(p) {
 }
 export function hush() { turn++; for (const s of playing) try { s.stop(); } catch { /* already ended */ } playing = []; busyUntil = 0; tts?.cancel(); }
 
+/** Two rising notes, three times over for an emergency. Needs no voice and no recording, so a hazard is never silent. */
+export function beep(urgent) {
+  if (!ctx) return; hush(); ctx.resume?.().catch(() => {}); let t = ctx.currentTime + 0.02;
+  for (let i = 0; i < (urgent ? 3 : 1); i++) for (const f of [880, 1320]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = "square"; o.frequency.value = f; g.gain.setValueAtTime(0.35, t); g.gain.setValueAtTime(0, t + 0.11); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.12); playing.push(o); t += 0.13; }
+  busyUntil = t;
+}
+
 const pickVoice = () => { const v = tts?.getVoices() ?? []; return v.find(x => x.lang === "en-GB" && /daniel|ryan|george/i.test(x.name)) ?? v.find(x => x.lang === "en-GB") ?? v.find(x => x.lang.startsWith("en")); };
 function phoneVoice(text) { voice.last = "phone"; if (!tts) return; const u = new SpeechSynthesisUtterance(text); u.lang = "en-GB"; const v = pickVoice(); if (v) u.voice = v; u.rate = 1.08; tts.speak(u); }
 

@@ -3,6 +3,7 @@ import { StrokeDetector, SplitTracker, splitOf } from "./signal.js";
 import * as H from "./hal.js";
 import { Navigator } from "./course.js";
 import { readStroke } from "./body.js";
+import { Lookout } from "./ahead.js";
 
 export const amountText = (kind, n) => kind === "distance" ? `${n.toLocaleString("en-GB")} m` : kind === "time" ? (n % 60 ? H.fmtTime(n) : `${n / 60} min`) : `${n} strokes`;
 const amountSaid = (kind, n) => kind === "distance" ? `${n} metre` : kind === "time" ? (n % 60 ? H.sayTime(n) : `${n / 60} minute`) : `${n} stroke`;
@@ -75,6 +76,7 @@ export class Session {
     this.deep = []; this.speakingUntil = 0; this.later = []; this.onTalk = onTalk;
     this.wave = []; this.curves = []; this.shown = 0; this.lastStrokeT = -1e9; this.lastCatchSeen = null; this.lastCall = 0;
     this.nav = this.cfg.course?.buoys?.length ? new Navigator(this.cfg.course, { turnAt: this.cfg.turnAt, cox: this.cfg.cox }) : null; this.frames = [];
+    this.look = this.cfg.eye ? new Lookout() : null;
   }
   get paused() { return this.pausedAt !== null; }
   get elapsed() { return (this.pausedAt ?? this.now) - this.t0 - this.pausedFor; }
@@ -105,6 +107,13 @@ export class Session {
     if (this.gps.speed > 1.8 && t - Math.max(this.det.lastCatch ?? 0, this.detSince) > 18) { this.det = new StrokeDetector(this.det.fs); this.detSince = t; this.wave = []; }
   }
   fix(f) { this.gps.update(f, !this.paused); this.nav?.fix(f); }
+  /** One message from the bow eye. */
+  ahead(t, msg) { this.look?.hear(t, msg); }
+  /** Warnings come even while paused, and cut across everything else Hal is saying. */
+  watch(t) {
+    if (!this.look) return; const w = this.look.tick(t, this.speed); if (!w) return;
+    this.later = []; this.say(w.text, w.level === 2 ? "alarm" : "warn");
+  }
   /** What the camera saw in one frame: a reading from body.js, or null if the rower wasn't clear. */
   pose(t, reading) { this.frames.push(reading ? { t, ...reading } : { t, none: true }); if (this.frames.length > 200) this.frames.splice(0, 60); }
   mark(what) {
@@ -121,7 +130,7 @@ export class Session {
     const w = this.wave.filter(p => p[0] >= e.start - 0.15 && p[0] <= e.t);
     if (w.length > 20) { this.curves.push(Array.from({ length: 64 }, (_, i) => w[Math.min(w.length - 1, Math.round(i / 63 * (w.length - 1)))][1])); if (this.curves.length > 10) this.curves.shift(); }
     this.findings = H.evaluate({ strokes: this.strokes.slice(-20), rate: this.rate, split: this.split, inPiece: this.pieces.active, focus: this.focus });
-    const busy = this.now < this.speakingUntil;
+    const busy = this.now < this.speakingUntil || !!this.look?.worst;
     if (this.deep.length && !this.resting) { if (rec.n % 2 === 0 && !busy && !this.pieces.active) this.say(this.deep.shift(), "explain", e.drive); return; }
     if (busy || this.pieces.phase === "pending" || (this.nav && !this.nav.done && (this.nav.count < 4 || this.nav.view?.dist < 60))) return;      // near a buoy, only the course talks
     const cue = this.cues.onStroke(e.t, rec.n, this.findings);
@@ -132,7 +141,7 @@ export class Session {
 
   /** Call ~10× a second. */
   tick(t) {
-    this.now = t;
+    this.now = t; this.watch(t);
     if (this.paused) return;
     this.shown = Math.max(this.shown, this.gps.distanceAt(t));
     if (this.nav) { const d = this.strokes.slice(-4).map(x => x.dps).filter(Number.isFinite), n = this.nav.tick(t, d.length ? H.median(d) : 0); if (n.say) this.say(n.say, "call"); if (n.ran) this.ran(n.ran); }
@@ -161,7 +170,7 @@ export class Session {
   say(text, kind, delay = 0) { if (!text) return; if (delay > 0) this.later.push({ at: this.now + delay, text, kind }); else this.emit(text, kind); }
   emit(text, kind) {
     const line = { el: this.elapsed, t: this.now, kind, text }; this.talk.push(line);
-    if (kind !== "you") { this.speakingUntil = this.now + 0.5 + text.split(/\s+/).length * 0.36; if (kind === "call" || kind === "answer") this.cues.note(this.now, this.strokes.length); }
+    if (kind !== "you") { this.speakingUntil = this.now + 0.5 + text.split(/\s+/).length * 0.36; if (["call", "answer", "warn", "alarm"].includes(kind)) this.cues.note(this.now, this.strokes.length); }
     this.onTalk(line);
   }
   startWorkout(w) { if (w.rate) this.rate = w.rate; if (w.split) this.split = w.split; this.deep = []; const text = this.pieces.request(w); this.say(text, "answer"); }
