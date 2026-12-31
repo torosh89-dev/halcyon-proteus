@@ -26,7 +26,7 @@ CONFIG = {
     "pitch": 0.0,              # degrees the camera points above the horizon. See --level.
     "yaw": 0.0,                # degrees the camera points to starboard of straight ahead
     "zoom": 1.5,               # 1.5 sees 24 degrees each side; 2 sees 18, but further
-    "score": 0.45,             # ignore anything the detector is less sure of than this
+    "score": 0.45,             # ignore anything the detector is less sure of than this. Or one for each kind: {"log": 0.3, "else": 0.45}
     "model": "/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk",
     "labels": None,            # a text file, one label a line, for a model of your own
     "boxes": None,             # how the model writes a box, if it doesn't say: "xy-pixels" for one exported by Ultralytics
@@ -110,16 +110,19 @@ class Eye:
         boxes, scores, classes = got[0][0], got[1][0], got[2][0]
         out = []
         for box, p, c in zip(boxes, scores, classes):
-            if p < self.cfg["score"] or int(c) >= len(self.names):
-                continue
-            kind = KIND.get(self.names[int(c)])
-            if not kind:
+            kind = KIND.get(self.names[int(c)]) if int(c) < len(self.names) else None
+            if not kind or p < enough(self.cfg["score"], kind):
                 continue                                       # the stock model also sees "kites" and "aeroplanes"
             x0, y0, x1, y1 = corners(box, self.size, self.pixels, self.xy)
             foot = angles((x0 + x1) / 2, y1, self.win, tilt["pitch"], roll=tilt["roll"])[1]
             if foot > -1.5:                                    # its foot is well above the horizon: on the bank or in the sky
                 out.append((x0, y0, x1, y1, kind, p))
         return out, why, tilt
+
+
+def enough(score, kind):
+    """How sure the detector must be of this kind before we pass it on."""
+    return score.get(kind, score.get("else", 0.45)) if isinstance(score, dict) else score
 
 
 def corners(box, size, pixels, xy):

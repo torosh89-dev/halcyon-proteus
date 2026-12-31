@@ -67,6 +67,13 @@ class Geometry(unittest.TestCase):
         self.assertEqual(corners([64, 128, 320, 640], (640, 640), True, True), (.1, .2, .5, 1.0))
         self.assertEqual(corners([.2, .1, 1.3, .5], (320, 320), False, False), (.1, .2, .5, 1.0))
 
+    def test_one_score_or_one_for_each_kind(self):
+        from boweye import enough
+        self.assertEqual(enough(.45, "log"), .45)
+        each = {"log": .3, "else": .5}
+        self.assertEqual([enough(each, k) for k in ("log", "boat")], [.3, .5])
+        self.assertEqual(enough({"log": .3}, "boat"), .45)
+
     def test_every_label_has_a_height(self):
         from boweye import KIND
         self.assertLessEqual(set(KIND.values()), set(HEIGHT))
