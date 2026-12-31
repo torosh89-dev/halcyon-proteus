@@ -5,6 +5,8 @@
 
 data.json: [{"file": "a.jpg", "split": "train" or "validation" or "test", "boats": [[x0, x1, y0, y1, group], ...]}]
 Boxes are 0-1 across and down the picture. group is 1 if the box holds several boats together.
+To go on training a finished one with your own clips, start from its .onnx or .pth and add --tune.
+
 "test" pictures are never opened here. Score them with score_detector.py, once, at the end.
 """
 import argparse
@@ -31,7 +33,9 @@ def build(name, yolox, start=None):
         if isinstance(m, torch.nn.BatchNorm2d):
             m.eps, m.momentum = 1e-3, 0.03
     net.head.initialize_biases(1e-2)
-    if start:
+    if start and str(start).endswith(".onnx"):
+        from_onnx(net, start)
+    elif start:
         w = torch.load(start, map_location="cpu", weights_only=True)
         w = w.get("model", w)
         for k in list(w):
@@ -39,6 +43,34 @@ def build(name, yolox, start=None):
                 w[k] = w[k][8:9]                               # keep only what it knows about "boat"
         net.load_state_dict(w)
     return net
+
+
+def from_onnx(net, path):
+    """Gets the weights back out of a finished .onnx. Its batch-norms were folded into the convolutions, so they're set to do nothing. Use with --tune."""
+    import onnx
+    from onnx import numpy_helper
+    g = onnx.load(path).graph
+    w = {i.name: numpy_helper.to_array(i) for i in g.initializer}
+    done, order = [n for n in g.node if n.op_type == "Conv"], []
+    parts = {m.conv: m.bn for m in net.modules() if hasattr(m, "conv") and hasattr(m, "bn")}
+    hooks = [m.register_forward_hook(lambda m, *_: order.append(m)) for m in net.modules() if isinstance(m, torch.nn.Conv2d)]
+    with torch.no_grad():
+        net.eval()(torch.zeros(1, 3, SIZE, SIZE))
+        for h in hooks:
+            h.remove()
+        assert len(order) == len(done), "that .onnx is a different shape of model"
+        for m, n in zip(order, done):
+            k, b = torch.tensor(w[n.input[1]]), torch.tensor(w[n.input[2]])
+            assert k.shape == m.weight.shape
+            m.weight.copy_(k)
+            if m in parts:
+                bn = parts[m]
+                bn.weight.fill_(1)
+                bn.bias.copy_(b)
+                bn.running_mean.zero_()
+                bn.running_var.fill_(1 - bn.eps)
+            else:
+                m.bias.copy_(b)
 
 
 def load(o, k=SIZE * 1.6):
@@ -112,6 +144,7 @@ def main():
     ap.add_argument("--turns", type=int, default=12, help="times through the pictures")
     ap.add_argument("--minutes", type=float, default=1e9, help="stop after this long")
     ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--tune", action="store_true", help="gently, from a finished model: a tenth of the rate, batch-norms held still")
     ap.add_argument("--rate", type=float, default=1e-3)
     a = ap.parse_args()
     torch.manual_seed(0)
@@ -120,6 +153,11 @@ def main():
     here = Path(a.data).parent
     data = [{**o, "file": str(here / o["file"])} for o in json.loads(Path(a.data).read_text()) if o["split"] == "train"]
     net = build(a.model, a.yolox, a.start).to(dev).train()
+    if a.tune:
+        a.rate /= 10
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.eval()
     slow = {k: v.detach().clone() for k, v in net.state_dict().items()}         # a running average of the weights scores better
     opt = torch.optim.AdamW(net.parameters(), a.rate, weight_decay=5e-4)
     ds = Data(data)
@@ -147,7 +185,8 @@ def main():
             break
         print(f"turn {turn + 1}: loss {np.mean(loss):.2f}, {(time.time() - t0) / 60:.1f} min, {step} steps", flush=True)
     net.load_state_dict(slow)
-    export(net.cpu(), a.out)
+    torch.save(net.cpu().state_dict(), Path(a.out).with_suffix(".pth"))
+    export(net, a.out)
     print("wrote", a.out)
 
 

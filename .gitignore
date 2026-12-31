@@ -6,7 +6,6 @@ node_modules/
 __pycache__/
 boweye/boweye.json
 sidecrews/sidecrews.json
-sidecrews/*.onnx
 sidecrews/*.pth
 *.jsonl
 sidecrews/yolox/

@@ -23,7 +23,7 @@ HERE = Path(__file__).parent
 CONFIG = {
     "port": 8766,
     "model": "crews.onnx",
-    "score": 0.3,              # ignore anything the finder is less sure of than this
+    "score": 0.2,              # ignore anything the finder is less sure of than this
     "threads": 3,              # processor cores to use, of the Pi 5's four. The app and the main camera need the rest
     "size": [1296, 972],       # picture taken from each camera
     "hfov": 120.0,             # degrees the lens sees across. Check it with --aim: it matters

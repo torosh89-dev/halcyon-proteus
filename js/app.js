@@ -275,7 +275,7 @@ function sidesSheet() {
   const draw = () => {
     openSheet("Side crews", `<div class="group"><button class="item" role="switch" aria-checked="${!!cfg.sides}" data-k="sides"><span><b>Watch the crews beside you</b><small>Adds the Crews page, and Hal tells you who's gaining</small></span><span class="sw"></span></button></div>
       ${cfg.sides ? `<p id="side-s" style="font-weight:600;min-height:25px;margin-top:12px" aria-live="polite"></p><h2>Boats in your race</h2>${pick("boat", BOATS, cfg.boat)}<h2>Lane width</h2>${pick("lane", LANES.map(v => [v, `${v} m`]), cfg.lane)}` : ""}
-      <p class="mute" style="margin-top:12px"><b>Check your event's rules first.</b> Many races restrict cameras and electronics, and what a crew can be told. Use it in training if you aren't sure.</p><p class="mute" style="margin-top:12px"><b>Not proven on the water.</b> It has only been tested on photos and simulated races. It isn't a lookout, so it won't warn you about a crash.</p>`, "Done");
+      <p class="mute" style="margin-top:12px"><b>Check your event's rules first.</b> Many races restrict cameras and electronics, and what a crew can be told. Use it in training if you aren't sure.</p><p class="mute" style="margin-top:12px"><b>Not proven on the water.</b> It has only been tested on photos, film clips and simulated races. It isn't a lookout, so it won't warn you about a crash.</p>`, "Done");
     link?.close(); link = cfg.sides && canLink() ? new EyeLink(SIDES, () => { got = Date.now(); }) : null;
   };
   draw(); sheet.onclick = e => { const b = e.target.closest("[data-k=sides],[data-boat],[data-lane]"); if (!b) return; keep(b.dataset.k ? { sides: !cfg.sides } : b.dataset.boat ? { boat: +b.dataset.boat } : { lane: +b.dataset.lane }); draw(); };
