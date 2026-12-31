@@ -1,8 +1,8 @@
 # Renders the product pictures in site/media/photos with Blender's Cycles. Needs Python 3.13 and: pip install bpy numpy
 # First run tools/site-models.py on a COPY of this repository with a third argument. Copy the .exr files from
 # bpy's datafiles/studiolights/world (CC0, Poly Haven) into a folder called hdr here. Then:
-# python tools/site-renders.py <that copy> <hoopoe|aetos|proteus|bowseye> <out.png> 1400 1138 72 env=studio [close] [dark]
-# "dark" is a charcoal colourway for comparison only; it isn't on the site.
+# python tools/site-renders.py <that copy> <hoopoe|aetos|proteus|bowseye> <folder>/NAME-COLOUR.png 1200 976 48 env=studio colours=cream,navy [close]
+# COLOUR in the file name is filled in for you. The colours are the ones in site/js/colours.js.
 import bpy,json,sys,base64,math,array,time
 from mathutils import Vector,Matrix
 import numpy as np
@@ -15,10 +15,9 @@ RADIUS=dict(aetos=12.5,proteus=12.5)
 bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene
 d=json.load(open(f'{root}/site/models/{name}.json')); TIP=math.radians(-37) if name in('aetos','proteus') and 'stage' not in a else 0
 mats={}
-LABEL={('aetos',17),('proteus',20)}   # white lettering, left alone in the charcoal version
-DARK={'ebe1d6':'3a3c3f','d9cdbf':'3a3c3f','c9c4bd':'17181a','a5370f':'8a2414','96300f':'8a2414','33241d':'1b1c1e','3a2a22':'1b1c1e','4a362c':'85898f'} if 'dark' in a else {}
-def mat(c,k,screen):
-    key=(c,k,screen)
+PAL={c['id']:c for c in json.loads(open(f'{root}/site/js/colours.js').read().split('export const COLOURS = ')[1].rstrip().rstrip(';'))}
+def mat(c,k,screen,tint=False):
+    key=(c,k,screen,tint)
     if key in mats: return mats[key]
     m=bpy.data.materials.new(str(key)); m.use_nodes=True; nt=m.node_tree; N=nt.nodes; L=nt.links; b=next(n for n in N if n.type=='BSDF_PRINCIPLED'); out_=next(n for n in N if n.type=='OUTPUT_MATERIAL')
     I=b.inputs; I['Base Color'].default_value=lin(c)
@@ -46,7 +45,7 @@ def mat(c,k,screen):
     elif k in('metal','brass'):
         I['Metallic'].default_value=1; I['Roughness'].default_value=.34; bump(60,.06,.001)
         tc=N.new('ShaderNodeTexCoord'); mp=N.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value=(900,14,14); n=N.new('ShaderNodeTexNoise'); L.new(tc.outputs['Object'],mp.inputs[0]); L.new(mp.outputs[0],n.inputs['Vector']); q=N.new('ShaderNodeMapRange'); q.inputs['To Min'].default_value=.24; q.inputs['To Max'].default_value=.46; L.new(n.outputs[0],q.inputs[0]); L.new(q.outputs[0],I['Roughness'])
-    elif k=='rubber': I['Roughness'].default_value=.78; I['Specular IOR Level'].default_value=.35; I['Base Color'].default_value=tuple(x*.45+.006 for x in lin(c)[:3])+(1,); bump(500,.6,.0012,1) 
+    elif k=='rubber': I['Roughness'].default_value=.78; I['Specular IOR Level'].default_value=.35; I['Base Color'].default_value=lin(c) if tint else tuple(x*.45+.006 for x in lin(c)[:3])+(1,); bump(500,.6,.0012,1) 
     else:
         I['Specular IOR Level'].default_value=.42
         bump(330,.8,.0016,1); bump(900,.5,.0009,1)
@@ -62,7 +61,7 @@ for p in d['parts']:
     v=np.stack([v[:,0],-v[:,2],v[:,1]],1)
     u,inv=np.unique(np.round(v,5),axis=0,return_inverse=True); f=inv.reshape(-1)[f]; f=f[(f[:,0]!=f[:,1])&(f[:,1]!=f[:,2])&(f[:,0]!=f[:,2])]
     me=bpy.data.meshes.new(str(p['n'])); me.from_pydata(u.tolist(),[],f.tolist()); me.update(); me.shade_smooth(); me.set_sharp_from_angle(angle=math.radians(32))
-    o=bpy.data.objects.new(str(p['n']),me); me.materials.append(mat(p['c'] if (name,p['n']) in SCREEN|LABEL else '85898f' if DARK and (name,p['n']) in {('proteus',41),('proteus',42)} else DARK.get(p['c'],p['c']),p['k'],(name,p['n']) in SCREEN)); sc.collection.objects.link(o); o.matrix_world=R; obs.append(o)
+    o=bpy.data.objects.new(str(p['n']),me); me.materials.append(mat(p['c'],p['k'],(name,p['n']) in SCREEN)); sc.collection.objects.link(o); o.matrix_world=R; obs.append(o)
     for q in u: w=R@Vector(q); lo=Vector(map(min,lo,w)); hi=Vector(map(max,hi,w))
 off=Matrix.Translation((-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-lo.z))
 LO0,HI0=lo.copy(),hi.copy(); LIFTZ=.55 if name in('aetos','proteus') and TIP else 0
@@ -99,5 +98,9 @@ if 'close' in a:
     yaw,pit=map(math.radians,C[1]); dirn=Vector((math.sin(yaw)*math.cos(pit),-math.cos(yaw)*math.cos(pit),math.sin(pit))); at=Vector(C[0]); co.location=at+dirn*dist*C[2]; co.rotation_euler=(at-co.location).to_track_quat('-Z','Y').to_euler()
 cam.dof.use_dof=True; cam.dof.focus_distance=(co.location-(at if 'close' in a else Vector((0,-size.y*.4,size.z*.55)))).length; cam.dof.aperture_fstop=1.4*dist/8 if False else (2.2 if 'outdoor' not in a else .9)
 sc.render.engine='CYCLES'; cy=sc.cycles; cy.device='CPU'; cy.samples=SPP; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.02; cy.use_denoising=True; cy.max_bounces=8; cy.sample_clamp_indirect=6
-sc.render.resolution_x=W; sc.render.resolution_y=H; sc.view_settings.view_transform='Khronos PBR Neutral'; sc.view_settings.exposure=-.6 if 'outdoor' in a else -.15; sc.render.filepath=out; sc.render.image_settings.file_format='PNG'
-t=time.time(); bpy.ops.render.render(write_still=True); print(name,'took',round(time.time()-t),'s')
+sc.render.resolution_x=W; sc.render.resolution_y=H; sc.view_settings.view_transform='Khronos PBR Neutral'; sc.view_settings.exposure=-.6 if 'outdoor' in a else -.15; sc.render.image_settings.file_format='PNG'
+sc.render.use_persistent_data=True
+for c in next((x[8:] for x in a if x.startswith('colours=')),'cream').split(','):
+    for o,p in zip(obs,d['parts']):
+        t_=PAL[c].get(p.get('r','')) ; o.data.materials[0]=mat(t_[1:],p['k'],False,True) if t_ else mat(p['c'],p['k'],(name,p['n']) in SCREEN)
+    sc.render.filepath=os.path.abspath(out.replace('COLOUR',c)); t=time.time(); bpy.ops.render.render(write_still=True); print(name,c,'took',round(time.time()-t),'s',flush=True)

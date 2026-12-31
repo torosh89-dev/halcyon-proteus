@@ -30,25 +30,26 @@ function crease(pos, idx) {
   return [out, nor];
 }
 
-/** One device: its parts merged into a mesh per finish. `apart` slides every part along the front-to-back line. */
+const ROLES = ["b", "a", "k", "s"];               // casing, accents, keys, rubber skin: the parts that change with the colour
+/** One device: its parts merged into a mesh per finish. `apart` slides every part along the front-to-back line, `dyed` turns the CAD's own colours into `dyes`. */
 function build(data) {
-  const group = new T.Group(), apart = { value: 0 }, axis = { value: new T.Vector3(...data.axis) }, kinds = {};
-  const slide = s => { s.uniforms.apart = apart; s.uniforms.axis = axis; s.vertexShader = "attribute float along;uniform float apart;uniform vec3 axis;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed+=axis*along*apart;"); };
+  const group = new T.Group(), apart = { value: 0 }, axis = { value: new T.Vector3(...data.axis) }, kinds = {}, dyed = { value: 0 }, dyes = { value: ROLES.map(() => new T.Color()) };
+  const slide = s => { s.uniforms.apart = apart; s.uniforms.axis = axis; s.uniforms.dyed = dyed; s.uniforms.dyes = dyes; s.vertexShader = "attribute float along;uniform float apart;uniform vec3 axis;\n" + s.vertexShader.replace("#include <color_vertex>", "#include <color_vertex>\n#ifdef USE_COLOR\nif(role>-.5)vColor.rgb=mix(vColor.rgb,dyes[int(role+.5)],dyed);\n#endif").replace("void main() {", "attribute float role;uniform float dyed;uniform vec3 dyes[4];\nvoid main() {").replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed+=axis*along*apart;"); };
   const zs = data.parts.map(p => p.z), mid = data.axis[1] === 1 ? Math.min(...zs) : (Math.min(...zs) + Math.max(...zs)) / 2;
   for (const p of data.parts) {
     const raw = b64(p.p, Int16Array), pos = Float32Array.from(raw, v => v / 100), [v, n] = crease(pos, b64(p.i, Uint16Array));
-    (kinds[p.k] ??= []).push({ v, n, c: new T.Color("#" + p.c), z: (p.z - mid) * 2.1 });
+    (kinds[p.k] ??= []).push({ v, n, c: new T.Color("#" + p.c), r: ROLES.indexOf(p.r), z: (p.z - mid) * 2.1 });
   }
   for (const [k, list] of Object.entries(kinds)) {
-    const N = list.reduce((a, l) => a + l.v.length, 0), v = new Float32Array(N), n = new Float32Array(N), c = new Float32Array(N), z = new Float32Array(N / 3); let o = 0;
-    for (const l of list) { v.set(l.v, o); n.set(l.n, o); for (let i = 0; i < l.v.length; i += 3) { l.c.toArray(c, o + i); z[(o + i) / 3] = l.z; } o += l.v.length; }
-    const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(v, 3)); g.setAttribute("normal", new T.BufferAttribute(n, 3)); g.setAttribute("color", new T.BufferAttribute(c, 3)); g.setAttribute("along", new T.BufferAttribute(z, 1));
+    const N = list.reduce((a, l) => a + l.v.length, 0), v = new Float32Array(N), n = new Float32Array(N), c = new Float32Array(N), z = new Float32Array(N / 3), r = new Float32Array(N / 3); let o = 0;
+    for (const l of list) { v.set(l.v, o); n.set(l.n, o); for (let i = 0; i < l.v.length; i += 3) { l.c.toArray(c, o + i); z[(o + i) / 3] = l.z; r[(o + i) / 3] = l.r; } o += l.v.length; }
+    const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(v, 3)); g.setAttribute("normal", new T.BufferAttribute(n, 3)); g.setAttribute("color", new T.BufferAttribute(c, 3)); g.setAttribute("along", new T.BufferAttribute(z, 1)); g.setAttribute("role", new T.BufferAttribute(r, 1));
     const m = new T.MeshPhysicalMaterial({ vertexColors: true, ...FINISH[k] }); m.onBeforeCompile = slide; m.clipShadows = true;
     const mesh = new T.Mesh(g, m); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
     mesh.customDepthMaterial = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); mesh.customDepthMaterial.onBeforeCompile = slide;
     group.add(mesh);
   }
-  return { group, apart, size: data.size, lift: data.axis[1] === 1 ? 0 : data.axis[1] * 75 };
+  return { group, apart, dyed, dyes, size: data.size, lift: data.axis[1] === 1 ? 0 : data.axis[1] * 75 };
 }
 
 /** A photographer's room for the varnish to reflect: long soft lamps on warm walls. */
@@ -61,7 +62,7 @@ export function room(renderer) {
   const gen = new T.PMREMGenerator(renderer), t = gen.fromScene(s, .03).texture; gen.dispose(); return t;
 }
 
-export async function stage(canvas, names, { base = "models/", start = 0, onchange, onload } = {}) {
+export async function stage(canvas, names, { base = "models/", start = 0, colours = [], onchange, onload } = {}) {
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.toneMapping = T.NeutralToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap; renderer.localClippingEnabled = true;
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(24, 1, 20, 3000); scene.environment = room(renderer); scene.environmentIntensity = 1.05;
@@ -70,7 +71,7 @@ export async function stage(canvas, names, { base = "models/", start = 0, onchan
   const floor = new T.Mesh(new T.PlaneGeometry(900, 900).rotateX(-Math.PI / 2), new T.ShadowMaterial({ color: "#1a100c", opacity: .26 })); floor.receiveShadow = true; scene.add(floor);
 
   // Each slide has its own cutting plane: the seam. It always passes through the camera, so it looks like a straight upright line.
-  const n = names.length, slots = names.map(() => { const g = new T.Group(); g.visible = false; scene.add(g); return { g, yaw: 0, tilt: 0, open: 0, want: 0, item: null, seam: new T.Plane(new T.Vector3(1, 0, 0), 1e5), size: 1, base: 0 }; });
+  const n = names.length, slots = names.map((_, i) => { const g = new T.Group(); g.visible = false; scene.add(g); return { g, yaw: 0, tilt: 0, open: 0, want: 0, item: null, dye: colours[i] || {}, fresh: true, seam: new T.Plane(new T.Vector3(1, 0, 0), 1e5), size: 1, base: 0 }; });
   let at = start, from = -1, way = 1, p = 1, W = 0, H = 0, wideBox = 1, seen = true, last = 0, raf = 0, still = false, drag = null;
 
   const fit = () => {
@@ -81,13 +82,20 @@ export async function stage(canvas, names, { base = "models/", start = 0, onchan
     const d = TALL * H / px / 2 / Math.tan(cam.fov / 2 * Math.PI / 180); cam.position.set(0, TALL / 2 + d * .13, d); cam.lookAt(0, TALL / 2, 0);
     cam.setViewOffset(W, H, 0, H / 2 - (top + low) / 2, W, H); cam.updateProjectionMatrix(); slots.forEach(measure); wake();
   };
+  const tone = new T.Color();
   const measure = s => { if (s.item) { const [x, y, z] = s.item.size; s.size = TALL * Math.min(1 / y, wideBox / (x + z * .45)); s.base = (TALL - s.size * y) * .4; } };
   const cut = (s, x, side) => { const dx = x - cam.position.x, dz = -cam.position.z, l = Math.hypot(dx, dz); s.seam.normal.set(-dz / l * side, 0, dx / l * side); s.seam.constant = -(s.seam.normal.x * x); };
   const frame = t => {
     raf = 0; const dt = Math.min(.05, (t - last) / 1000 || .016); last = t; const quick = calm.matches || still, k = quick ? 1 : 1 - Math.exp(-dt * 6);
     if (p < 1) { p = quick ? 1 : Math.min(1, p + dt / TIME); if (p === 1) from = -1; }
     const e = p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2, reach = TALL * wideBox * .62, base = slots[at].base * (from < 0 ? 1 : e) + (from < 0 ? 0 : slots[from].base * (1 - e)); floor.position.y = base;
+    let wet = false;
     slots.forEach((s, i) => {
+      if (s.item) {                               // the colour flows from the last one to the new one
+        const { dyed, dyes } = s.item, to = s.dye.b ? 1 : 0, q = quick || s.fresh || !s.g.visible ? 1 : 1 - Math.exp(-dt * 9), jump = dyed.value < .01;
+        if (to) ROLES.forEach((r, j) => dyes.value[j].lerp(tone.set(s.dye[r]), jump ? 1 : q)); dyed.value += (to - dyed.value) * q; s.fresh = false;
+        if (Math.abs(to - dyed.value) > .002 || (to && ROLES.some((r, j) => { tone.set(s.dye[r]); const c = dyes.value[j]; return Math.abs(c.r - tone.r) + Math.abs(c.g - tone.g) + Math.abs(c.b - tone.b) > .002; }))) wet = true;
+      }
       const on = i === at, out = i === from; s.g.visible = !!s.item && (on || out); if (!s.g.visible) { s.yaw = s.tilt = s.open = s.want = 0; return; }
       if (from < 0) cut(s, -1e4, 1); else cut(s, way * (reach - 2 * reach * e), on ? way : -way);
       s.open += (s.want - s.open) * k; const sway = quick ? 0 : Math.sin(t / 2600) * .07;
@@ -95,7 +103,7 @@ export async function stage(canvas, names, { base = "models/", start = 0, onchan
       s.g.position.y = base; s.g.scale.setScalar(s.size * (1 - .3 * s.open)); s.item.group.rotation.x = s.tilt; s.item.apart.value = s.open; s.item.group.position.y = Math.abs(s.tilt) * 34 + s.open * (s.item.lift + 12);
     });
     renderer.render(scene, cam);
-    if (seen && !still && (p < 1 || drag || !calm.matches || slots.some(s => Math.abs(s.want - s.open) > .001))) wake();
+    if (seen && !still && (p < 1 || drag || wet || !calm.matches || slots.some(s => Math.abs(s.want - s.open) > .001))) wake();
   };
   const wake = () => { if (!raf) raf = requestAnimationFrame(frame); };
 
@@ -119,7 +127,7 @@ export async function stage(canvas, names, { base = "models/", start = 0, onchan
   new ResizeObserver(fit).observe(canvas); new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake(); }).observe(canvas); calm.addEventListener("change", wake); fit();
   const load = async i => { const r = await fetch(`${base}${names[i]}.json`); if (!r.ok) throw new Error(names[i]); const it = build(await r.json()), s = slots[i]; it.group.children.forEach(m => { m.material.clippingPlanes = [s.seam]; }); s.item = it; measure(s); s.g.add(it.group); onload?.(i); wake(); };
   await load(start); const rest = Promise.allSettled(names.map((_, i) => i === start ? 0 : load(i)));
-  return { go, next: d => go(at + d, d), rest, get at() { return at; }, get moving() { return p < 1; }, open: v => { slots[at].want = v; wake(); }, spin: d => { slots[at].yaw += d; wake(); },
+  return { go, next: d => go(at + d, d), rest, get at() { return at; }, get moving() { return p < 1; }, open: v => { slots[at].want = v; wake(); }, dye: (i, c, now) => { slots[i].dye = c; if (now) slots[i].fresh = true; wake(); }, spin: d => { slots[at].yaw += d; wake(); },
     /** Used by tools/site-shots.mjs to take the still pictures. */
     async still(i, yaw, open = 0) { await rest; still = true; at = i; from = -1; p = 1; floor.visible = false; const s = slots[i]; s.yaw = yaw; s.want = s.open = open; cam.clearViewOffset(); const m = s.size * Math.max(s.item.size[0], s.item.size[1] * 1.15, s.item.size[2] * .8) * 1.28, y = s.base + s.size * s.item.size[1] / 2; cam.position.set(0, y + 60, m / 2 / Math.tan(cam.fov / 2 * Math.PI / 180) + 60); cam.lookAt(0, y, 0); cam.updateProjectionMatrix(); s.g.visible = true; frame(performance.now()); return canvas.toDataURL("image/png"); } };
 }

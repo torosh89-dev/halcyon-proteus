@@ -13,6 +13,11 @@ def kind(c,idx,name):
   if c in(0xdfe8ea,0xcfe0e4,0x15110f): return 'glass'
   if c in(0x26262a,0x26221f,0x3a2a22,0x33241d,0x2a2a2c,0xb5482a,0x4a362c): return 'rubber'
   return 'paint'
+# which parts change with the colour of the device (site/js/colours.js): casing, accents, keys, rubber skin. Lettering and screens never do.
+def role(c,idx,name):
+  if (name,idx) in {('aetos',17),('aetos',40),('proteus',11),('proteus',20),('proteus',23),('proteus',53)}: return ''
+  if c==0x4a362c or (name,idx) in {('proteus',41),('proteus',42)}: return 'k'
+  return {0xebe1d6:'b',0xd9cdbf:'b',0xa5370f:'a',0x96300f:'a',0x33241d:'s',0x3a2a22:'s',0xc9c4bd:'s'}.get(c,'')
 for n,(pre,u,up) in M.items():
   t=open(glob.glob(f'{S}/af/{pre}*/project/preview.mesh.txt')[0]).read()
   d=json.loads(gzip.decompress(base64.b64decode(t.split('base64,',1)[1])))
@@ -51,7 +56,7 @@ for n,(pre,u,up) in M.items():
     # the picture and lettering are thousandths above the window; lift them so they don't flicker
     up_=LIFT.get((n,idx),0); V=[[v[j]+ax[j]*up_ for j in range(3)] for v in V]
     p=array.array('h',[round(x*100) for v in V for x in v]); i=array.array('H',I)
-    out.append(dict(**({'n':idx} if len(sys.argv)>3 else {}),c='%06x'%c,k=kind(c,idx,n),z=round(cz,1),p=base64.b64encode(p.tobytes()).decode(),i=base64.b64encode(i.tobytes()).decode()))
+    out.append(dict(**({'n':idx} if len(sys.argv)>3 else {}),**({'r':role(c,idx,n)} if role(c,idx,n) else {}),c='%06x'%c,k=kind(c,idx,n),z=round(cz,1),p=base64.b64encode(p.tobytes()).decode(),i=base64.b64encode(i.tobytes()).decode()))
   json.dump(dict(axis=[round(a,4) for a in ax],size=[round(h-l,1) for h,l in zip(hi,lo)],parts=out),open(f'{R}/site/models/{n}.json','w'),separators=(',',':'))
 # Hal clips
 h=json.load(open(R+'/voice/hal.json'))['clips'];b=open(R+'/voice/hal.bin','rb').read()
