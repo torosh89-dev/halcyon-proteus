@@ -62,6 +62,11 @@ class Geometry(unittest.TestCase):
         self.assertLess(abs(c[0]["w"] - 6), 3)
         self.assertNotIn("w", c[1])
 
+    def test_boxes_from_either_kind_of_model(self):
+        from boweye import corners
+        self.assertEqual(corners([64, 128, 320, 640], (640, 640), True, True), (.1, .2, .5, 1.0))
+        self.assertEqual(corners([.2, .1, 1.3, .5], (320, 320), False, False), (.1, .2, .5, 1.0))
+
     def test_every_label_has_a_height(self):
         from boweye import KIND
         self.assertLessEqual(set(KIND.values()), set(HEIGHT))

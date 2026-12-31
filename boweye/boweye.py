@@ -29,6 +29,7 @@ CONFIG = {
     "score": 0.45,             # ignore anything the detector is less sure of than this
     "model": "/usr/share/imx500-models/imx500_network_ssd_mobilenetv2_fpnlite_320x320_pp.rpk",
     "labels": None,            # a text file, one label a line, for a model of your own
+    "boxes": None,             # how the model writes a box, if it doesn't say: "xy-pixels" for one exported by Ultralytics
     "motion": True,            # false if you left out the motion sensor. Then use it on flat water only
     "ahead": 3.5,              # metres from the middle of the boat to the lens: how much the bow lifts in waves
     "lidar": None,   # "/dev/serial0" if you fit one
@@ -83,8 +84,8 @@ class Eye:
         if not names:
             raise SystemExit("This model carries no labels. Set \"labels\" in boweye.json.")
         self.names = [n.strip().lower() for n in names]
-        self.pixels = bool(getattr(ni, "bbox_normalization", False))
-        self.xy = getattr(ni, "bbox_order", "yx") == "xy"
+        self.pixels = bool(getattr(ni, "bbox_normalization", False)) if not cfg["boxes"] else "pixels" in cfg["boxes"]
+        self.xy = getattr(ni, "bbox_order", "yx") == "xy" if not cfg["boxes"] else cfg["boxes"].startswith("xy")
         self.size = self.imx.get_input_size()
         self.win = window(cfg["zoom"])
         self.cam = Picamera2(self.imx.camera_num)
@@ -114,14 +115,19 @@ class Eye:
             kind = KIND.get(self.names[int(c)])
             if not kind:
                 continue                                       # the stock model also sees "kites" and "aeroplanes"
-            a = [float(v) for v in box]
-            if self.pixels:
-                a = [v / self.size[0] for v in a]
-            x0, y0, x1, y1 = a if self.xy else (a[1], a[0], a[3], a[2])
+            x0, y0, x1, y1 = corners(box, self.size, self.pixels, self.xy)
             foot = angles((x0 + x1) / 2, y1, self.win, tilt["pitch"], roll=tilt["roll"])[1]
             if foot > -1.5:                                    # its foot is well above the horizon: on the bank or in the sky
                 out.append((x0, y0, x1, y1, kind, p))
         return out, why, tilt
+
+
+def corners(box, size, pixels, xy):
+    """A box as (left, top, right, bottom), 0-1 in the window, whichever way the model writes it. size: the network's (width, height)."""
+    a = [float(v) for v in box]
+    x0, y0, x1, y1 = a if xy else (a[1], a[0], a[3], a[2])
+    w, h = size if pixels else (1, 1)
+    return tuple(min(max(v, 0.0), 1.0) for v in (x0 / w, y0 / h, x1 / w, y1 / h))
 
 
 def lean(cfg, at, sea):
