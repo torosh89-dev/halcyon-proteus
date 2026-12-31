@@ -1,6 +1,8 @@
 # Renders the product pictures in site/media/photos with Blender's Cycles. Needs Python 3.13 and: pip install bpy numpy
-# First run tools/site-models.py on a COPY of this repository with a third argument, then:
-# python tools/site-renders.py <that copy> <hoopoe|aetos|proteus|bowseye> <out.png> 1600 1300 96 [close]
+# First run tools/site-models.py on a COPY of this repository with a third argument. Copy the .exr files from
+# bpy's datafiles/studiolights/world (CC0, Poly Haven) into a folder called hdr here. Then:
+# python tools/site-renders.py <that copy> <hoopoe|aetos|proteus|bowseye> <out.png> 1400 1138 72 env=studio [close] [dark]
+# "dark" is a charcoal colourway for comparison only; it isn't on the site.
 import bpy,json,sys,base64,math,array,time
 from mathutils import Vector,Matrix
 import numpy as np
@@ -13,18 +15,24 @@ RADIUS=dict(aetos=12.5,proteus=12.5)
 bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene
 d=json.load(open(f'{root}/site/models/{name}.json')); TIP=math.radians(-37) if name in('aetos','proteus') and 'stage' not in a else 0
 mats={}
+LABEL={('aetos',17),('proteus',20)}   # white lettering, left alone in the charcoal version
+DARK={'ebe1d6':'3a3c3f','d9cdbf':'3a3c3f','c9c4bd':'17181a','a5370f':'8a2414','96300f':'8a2414','33241d':'1b1c1e','3a2a22':'1b1c1e','4a362c':'85898f'} if 'dark' in a else {}
 def mat(c,k,screen):
     key=(c,k,screen)
     if key in mats: return mats[key]
     m=bpy.data.materials.new(str(key)); m.use_nodes=True; nt=m.node_tree; N=nt.nodes; L=nt.links; b=next(n for n in N if n.type=='BSDF_PRINCIPLED'); out_=next(n for n in N if n.type=='OUTPUT_MATERIAL')
     I=b.inputs; I['Base Color'].default_value=lin(c)
-    bev=N.new('ShaderNodeBevel'); bev.samples=6; bev.inputs['Radius'].default_value=.0035
+    bev=N.new('ShaderNodeBevel'); bev.samples=6; bev.inputs['Radius'].default_value=.0016
     last=bev.outputs[0]
     def bump(scale,strength,dist,detail=2):
         nonlocal last
         tc=N.new('ShaderNodeTexCoord'); n=N.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=scale; n.inputs['Detail'].default_value=detail; L.new(tc.outputs['Object'],n.inputs['Vector'])
         bp=N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=strength; bp.inputs['Distance'].default_value=dist; L.new(n.outputs[0],bp.inputs['Height']); L.new(last,bp.inputs['Normal']); last=bp.outputs[0]
-    if screen: I['Roughness'].default_value=.55; I['Coat Weight'].default_value=1; I['Coat Roughness'].default_value=.02
+    if screen: I['Roughness'].default_value=.55; I['Coat Weight'].default_value=.6; I['Coat Roughness'].default_value=.02
+    def smudge():
+        tc=N.new('ShaderNodeTexCoord'); n=N.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=5; n.inputs['Detail'].default_value=9; n.inputs['Distortion'].default_value=1.2; q=N.new('ShaderNodeMapRange'); q.inputs[1].default_value=.42; q.inputs[2].default_value=.7; q.inputs['To Min'].default_value=.03; q.inputs['To Max'].default_value=.2; L.new(tc.outputs['Object'],n.inputs['Vector']); L.new(n.outputs[0],q.inputs[0]); L.new(q.outputs[0],I['Coat Roughness'])
+    if screen or c in('1a100c','15110f'): smudge()
+    if screen: I['Base Color'].default_value=tuple(x*.9 for x in lin(c)[:3])+(1,)
     if screen:
         # the screen layers are flat; saying so directly avoids facets from the rounded coordinates
         x=d['axis']; nn=Matrix.Rotation(TIP,3,'X')@Vector((x[0],-x[2],x[1])); cx=N.new('ShaderNodeCombineXYZ')
@@ -35,13 +43,18 @@ def mat(c,k,screen):
         tr=N.new('ShaderNodeBsdfTransparent'); gl=N.new('ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value=.02; fr=N.new('ShaderNodeFresnel'); fr.inputs[0].default_value=1.49; mx=N.new('ShaderNodeMixShader')
         tr.inputs[0].default_value=(.96,.97,.97,1); L.new(fr.outputs[0],mx.inputs[0]); L.new(tr.outputs[0],mx.inputs[1]); L.new(gl.outputs[0],mx.inputs[2]); L.new(mx.outputs[0],out_.inputs['Surface']); mats[key]=m; return m
     elif k=='glass' or (c=='1a100c' and (name in('aetos','proteus'))): I['Roughness'].default_value=.12; I['Coat Weight'].default_value=1; I['Coat Roughness'].default_value=.015
-    elif k in('metal','brass'): I['Metallic'].default_value=1; I['Roughness'].default_value=.27; bump(60,.05,.001)
-    elif k=='rubber': I['Roughness'].default_value=.62; bump(140,.22,.0012); 
+    elif k in('metal','brass'):
+        I['Metallic'].default_value=1; I['Roughness'].default_value=.34; bump(60,.06,.001)
+        tc=N.new('ShaderNodeTexCoord'); mp=N.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value=(900,14,14); n=N.new('ShaderNodeTexNoise'); L.new(tc.outputs['Object'],mp.inputs[0]); L.new(mp.outputs[0],n.inputs['Vector']); q=N.new('ShaderNodeMapRange'); q.inputs['To Min'].default_value=.24; q.inputs['To Max'].default_value=.46; L.new(n.outputs[0],q.inputs[0]); L.new(q.outputs[0],I['Roughness'])
+    elif k=='rubber': I['Roughness'].default_value=.78; I['Specular IOR Level'].default_value=.35; I['Base Color'].default_value=tuple(x*.45+.006 for x in lin(c)[:3])+(1,); bump(500,.6,.0012,1) 
     else:
-        I['Roughness'].default_value=.4; I['Subsurface Weight'].default_value=.06; I['Subsurface Radius'].default_value=(.02,.012,.008); I['Subsurface Scale'].default_value=.5
-        bump(170,.13,.0009,3)
-        # slight unevenness in the shine, as on moulded plastic that has been handled
-        tc=N.new('ShaderNodeTexCoord'); n=N.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=3; n.inputs['Detail'].default_value=6; mr=N.new('ShaderNodeMapRange'); mr.inputs['To Min'].default_value=.33; mr.inputs['To Max'].default_value=.47; L.new(tc.outputs['Object'],n.inputs['Vector']); L.new(n.outputs[0],mr.inputs[0]); L.new(mr.outputs[0],I['Roughness'])
+        I['Specular IOR Level'].default_value=.42
+        bump(330,.8,.0016,1); bump(900,.5,.0009,1)
+        tc=N.new('ShaderNodeTexCoord')
+        def patch(scale,lo_,hi_,det=8):
+            n=N.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=scale; n.inputs['Detail'].default_value=det; n.inputs['Roughness'].default_value=.65; q=N.new('ShaderNodeMapRange'); q.inputs[1].default_value=.35; q.inputs[2].default_value=.65; q.inputs['To Min'].default_value=lo_; q.inputs['To Max'].default_value=hi_; L.new(tc.outputs['Object'],n.inputs['Vector']); L.new(n.outputs[0],q.inputs[0]); return q.outputs[0]
+        L.new(patch(4,.5,.62),I['Roughness'])
+        hs=N.new('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value=1.0; hs.inputs['Color'].default_value=lin({'ebe1d6':'e6d6c2','d9cdbf':'d6c6b0'}.get(c,c)); L.new(patch(2.5,.98,1.02),hs.inputs['Value']); L.new(hs.outputs[0],I['Base Color'])
     L.new(last,I['Normal']); mats[key]=m; return m
 R=Matrix.Rotation(TIP,4,'X'); lo=Vector((9e9,)*3); hi=-lo; obs=[]
 for p in d['parts']:
@@ -49,7 +62,7 @@ for p in d['parts']:
     v=np.stack([v[:,0],-v[:,2],v[:,1]],1)
     u,inv=np.unique(np.round(v,5),axis=0,return_inverse=True); f=inv.reshape(-1)[f]; f=f[(f[:,0]!=f[:,1])&(f[:,1]!=f[:,2])&(f[:,0]!=f[:,2])]
     me=bpy.data.meshes.new(str(p['n'])); me.from_pydata(u.tolist(),[],f.tolist()); me.update(); me.shade_smooth(); me.set_sharp_from_angle(angle=math.radians(32))
-    o=bpy.data.objects.new(str(p['n']),me); me.materials.append(mat(p['c'],p['k'],(name,p['n']) in SCREEN)); sc.collection.objects.link(o); o.matrix_world=R; obs.append(o)
+    o=bpy.data.objects.new(str(p['n']),me); me.materials.append(mat(p['c'] if (name,p['n']) in SCREEN|LABEL else '85898f' if DARK and (name,p['n']) in {('proteus',41),('proteus',42)} else DARK.get(p['c'],p['c']),p['k'],(name,p['n']) in SCREEN)); sc.collection.objects.link(o); o.matrix_world=R; obs.append(o)
     for q in u: w=R@Vector(q); lo=Vector(map(min,lo,w)); hi=Vector(map(max,hi,w))
 off=Matrix.Translation((-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-lo.z))
 LO0,HI0=lo.copy(),hi.copy(); LIFTZ=.55 if name in('aetos','proteus') and TIP else 0
@@ -66,20 +79,25 @@ def hexmat(c,rough):
 FL=-LIFTZ
 vs=[];n=24;prof=[(-14,0),(3.2,0)]+[(3.2+2.6*math.sin(t*math.pi/2/n),2.6-2.6*math.cos(t*math.pi/2/n)) for t in range(1,n+1)]+[(5.8,16)]
 for y,z in prof: vs+=[(-22,y,z+FL),(22,y,z+FL)]
-me=bpy.data.meshes.new('sweep'); me.from_pydata(vs,[],[(2*i,2*i+1,2*i+3,2*i+2) for i in range(len(prof)-1)]); me.shade_smooth(); s=bpy.data.objects.new('sweep',me); me.materials.append(hexmat(HUE[name],.6)); sc.collection.objects.link(s)
+me=bpy.data.meshes.new('sweep'); me.from_pydata(vs,[],[(2*i,2*i+1,2*i+3,2*i+2) for i in range(len(prof)-1)]); me.shade_smooth(); s=bpy.data.objects.new('sweep',me); me.materials.append(hexmat(HUE[name],.7)); sc.collection.objects.link(s)
 if clear: s.is_shadow_catcher=True; sc.render.film_transparent=True
 def area(loc,size,power,at,col=(1,1,1),sy=None):
     l=bpy.data.lights.new('l','AREA'); l.energy=power; l.size=size; l.color=col; l.shape='RECTANGLE'; l.size_y=sy or size; o=bpy.data.objects.new('l',l); o.location=loc; o.rotation_euler=(Vector(at)-Vector(loc)).to_track_quat('-Z','Y').to_euler(); sc.collection.objects.link(o)
 mid=Vector((0,0,size.z*.5))
 area((-3.4,-2.2,4.2),2.6,190,mid,(1,.95,.88)); area((4.2,-1.2,2.4),1.1,90,mid,(.9,.95,1),3); area((.6,2.6,4),3,130,mid,(1,.98,.95),1); area((0,-1,6),4,60,mid)
+for l in list(sc.collection.objects):
+    if l.type=='LIGHT': l.data.energy*=(.8 if l.location.x<-1 else .4)
 w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(1,.97,.93,1); w.node_tree.nodes['Background'].inputs[1].default_value=.28
+import glob,os
+env=next(x[4:] for x in a if x.startswith('env=')); wn=w.node_tree.nodes; wl=w.node_tree.links; im=wn.new('ShaderNodeTexEnvironment'); im.image=bpy.data.images.load(os.path.abspath('hdr/'+env+'.exr')); mp=wn.new('ShaderNodeMapping'); tc=wn.new('ShaderNodeTexCoord'); wl.new(tc.outputs['Generated'],mp.inputs[0]); mp.inputs['Rotation'].default_value[2]=math.radians(float(next((x[4:] for x in a if x.startswith('rot=')),'0'))); wl.new(mp.outputs[0],im.inputs[0]); hs=wn.new('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value=.25 if env=='studio' else .9; wl.new(im.outputs[0],hs.inputs['Color']); wl.new(hs.outputs[0],wn['Background'].inputs[0]); wn['Background'].inputs[1].default_value=.42
+if 'outdoor' in a: bpy.data.objects.remove(bpy.data.objects['sweep'])
 VIEW=dict(hoopoe=(-24,12),aetos=(-20,27),proteus=(-18,27),bowseye=(-32,20))
 yaw,pit=map(math.radians,VIEW[name]);cam=bpy.data.cameras.new('c'); cam.lens=85; co=bpy.data.objects.new('c',cam); sc.collection.objects.link(co); sc.camera=co
 dirn=Vector((math.sin(yaw)*math.cos(pit),-math.cos(yaw)*math.cos(pit),math.sin(pit))); ext=max(size.x+size.y*.5,(size.z+size.y*.35)*W/H*1.0); dist=ext*1.22*cam.lens/cam.sensor_width; at=Vector((0,0,size.z*.47)); co.location=at+dirn*dist; co.rotation_euler=(at-co.location).to_track_quat('-Z','Y').to_euler()
 if 'close' in a:
     C=dict(hoopoe=((.12,-.32,.62),(-38,16),.62),aetos=((-.1,-.3,.72),(-42,30),.62),proteus=((.05,-.3,1.0),(38,24),.6),bowseye=((.1,-1.0,.45),(-34,12),.55))[name]
     yaw,pit=map(math.radians,C[1]); dirn=Vector((math.sin(yaw)*math.cos(pit),-math.cos(yaw)*math.cos(pit),math.sin(pit))); at=Vector(C[0]); co.location=at+dirn*dist*C[2]; co.rotation_euler=(at-co.location).to_track_quat('-Z','Y').to_euler()
-cam.dof.use_dof=True; cam.dof.focus_distance=(co.location-(at if 'close' in a else Vector((0,-size.y*.4,size.z*.55)))).length; cam.dof.aperture_fstop=1.4*dist/8 if False else 0.6
+cam.dof.use_dof=True; cam.dof.focus_distance=(co.location-(at if 'close' in a else Vector((0,-size.y*.4,size.z*.55)))).length; cam.dof.aperture_fstop=1.4*dist/8 if False else (2.2 if 'outdoor' not in a else .9)
 sc.render.engine='CYCLES'; cy=sc.cycles; cy.device='CPU'; cy.samples=SPP; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.02; cy.use_denoising=True; cy.max_bounces=8; cy.sample_clamp_indirect=6
-sc.render.resolution_x=W; sc.render.resolution_y=H; sc.view_settings.view_transform='Khronos PBR Neutral'; sc.view_settings.exposure=-.4; sc.render.filepath=out; sc.render.image_settings.file_format='PNG'
+sc.render.resolution_x=W; sc.render.resolution_y=H; sc.view_settings.view_transform='Khronos PBR Neutral'; sc.view_settings.exposure=-.6 if 'outdoor' in a else -.15; sc.render.filepath=out; sc.render.image_settings.file_format='PNG'
 t=time.time(); bpy.ops.render.render(write_still=True); print(name,'took',round(time.time()-t),'s')
