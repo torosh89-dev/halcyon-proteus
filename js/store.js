@@ -38,6 +38,17 @@ export const keep = patch => { if (patch.course) { const c = patch.course.id ? p
 
 if (!settings.course.id && marked(settings.course)) keep({ course: settings.course });       // a course marked before beaches had names
 
+/** Beaches as a file, to move to another phone or keep safe. */
+export const packBeaches = () => JSON.stringify({ proteus: "beaches", v: 1, courses: settings.courses }, null, 1);
+/** Adds the beaches in a backup to the ones here and returns how many were new. Never replaces one: a different version of the same beach comes in as a copy. Throws if it isn't a backup. */
+export function restoreBeaches(text) {
+  const j = JSON.parse(text); if (j?.proteus !== "beaches" || !Array.isArray(j.courses)) throw new Error("not a backup");
+  const at = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180, num = (o, ...k) => Object.fromEntries(k.filter(x => Number.isFinite(o[x])).map(x => [x, o[x]])), same = c => JSON.stringify([c.buoys.map(b => [b.lat, b.lon, b.type, b.side, b.seen]), c.finish && [c.finish.lat, c.finish.lon]]);
+  const clean = j.courses.slice(0, 200).filter(c => c && Array.isArray(c.buoys)).map(c => ({ id: /^[a-z0-9]{4,24}$/.test(c.id) ? c.id : blankCourse().id, name: String(c.name ?? "").slice(0, 30), finish: at(c.finish) ? num(c.finish, "lat", "lon", "acc") : null, buoys: c.buoys.slice(0, 60).filter(at).map(b => ({ ...num(b, "lat", "lon", "acc", "seen", "n"), ...(b.est === true && { est: true }), ...(["turn", "slalom"].includes(b.type) && { type: b.type }), ...(["stroke", "bow"].includes(b.side) && { side: b.side }) })) })).filter(marked);
+  let n = 0; for (const c of clean) { const mine = settings.courses.find(x => x.id === c.id); if (mine && same(mine) === same(c)) continue; if (mine) { c.id = blankCourse().id; c.name = `${courseName(c)} (copy)`.slice(0, 36); } settings.courses = [...settings.courses, c]; n++; }
+  if (n) keep(settings.courses.some(c => c.id === settings.course.id) || marked(settings.course) ? {} : { course: settings.courses.at(-1) }); return n;
+}
+
 // ---------------------------------------------------------------- export
 
 export function toTCX(s) {

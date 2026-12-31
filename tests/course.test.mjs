@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Navigator, Heading, demoCourse, inOrder, markBuoy, addFound, project, unproject, steer } from "../js/course.js";
+import { Navigator, Heading, demoCourse, inOrder, markBuoy, mightBe, isExact, forToday, addFound, project, unproject, steer } from "../js/course.js";
 import { readPose, readStroke, upInView } from "../js/body.js";
 import { Simulator } from "../js/signal.js";
 import { Session } from "../js/session.js";
 import { parse } from "../js/hal.js";
 
-const at = { lat: 50.7, lon: -1.9 }, put = (x, y) => unproject(at, [x, y]), wrap = a => ((a + 540) % 360 + 360) % 360 - 180;
+const NOW = Date.now(), at = { lat: 50.7, lon: -1.9 }, put = (x, y) => unproject(at, [x, y]), wrap = a => ((a + 540) % 360 + 360) % 360 - 180;
 /** A boat at (x, y), pointing `h` degrees, going 4 m/s. */
 function nav(x, y, h, course, cfg) {
   const n = new Navigator(course, cfg);
@@ -73,10 +73,23 @@ test("buoys placed from the beach are steered to, but never timed", () => {
 });
 test("marking from the boat confirms a beach buoy, then averages", () => {
   const e = { ...put(0, 250), type: "turn", side: "stroke", est: true, acc: 12, seen: 1 }, far = { ...put(0, 85), type: "slalom", est: true, acc: 9, seen: 1 }, c = { id: "x", name: "Boscombe", buoys: [far, e], finish: null };
-  const a = markBuoy(c, { ...put(6, 240), acc: 4 }, 5); assert.equal(a.was, e); assert.equal(a.course.buoys.length, 2); assert.equal(a.buoy.type, "turn"); assert.equal(a.buoy.side, "stroke"); assert.equal(a.buoy.est, undefined); assert.equal(a.buoy.seen, 5); assert.equal(a.course.name, "Boscombe"); assert.equal(c.buoys[1], e, "the old course is left alone, so Undo works");
-  const b = markBuoy(a.course, { ...put(2, 240), acc: 4 }), p = project(at)(b.buoy); assert.ok(Math.abs(p[0] - 4) < 0.1 && Math.abs(p[1] - 240) < 0.1, `${p}`); assert.equal(markBuoy(b.course, { ...put(60, 170), acc: 4 }).course.buoys.length, 3);
-  const again = addFound(b.course, [{ ...put(9, 246), acc: 11, type: "turn" }, { ...put(0, 90), acc: 8, type: "slalom" }], 9); assert.ok(!again.buoys[0].est); assert.ok(again.buoys[1].est); assert.equal(again.buoys.length, 2);
+  const a = markBuoy(c, { ...put(6, 240), acc: 4 }, NOW); assert.equal(a.was, e); assert.equal(a.course.buoys.length, 2); assert.equal(a.buoy.type, "turn"); assert.equal(a.buoy.side, "stroke"); assert.equal(a.buoy.est, undefined); assert.equal(a.buoy.seen, NOW); assert.equal(a.course.name, "Boscombe"); assert.equal(c.buoys[1], e, "the old course is left alone, so Undo works");
+  const b = markBuoy(a.course, { ...put(2, 240), acc: 4 }, NOW), p = project(at)(b.buoy); assert.ok(Math.abs(p[0] - 4) < 0.1 && Math.abs(p[1] - 240) < 0.1, `${p}`); assert.equal(markBuoy(b.course, { ...put(60, 170), acc: 4 }).course.buoys.length, 3);
+  const again = addFound(b.course, [{ ...put(9, 246), acc: 11, type: "turn" }, { ...put(0, 90), acc: 8, type: "slalom" }], NOW); assert.ok(!again.buoys[0].est); assert.ok(again.buoys[1].est); assert.equal(again.buoys.length, 2);
   const s = new Session(0, { course: structuredClone(c) }), held = s.nav.marks.find(m => m.type === "turn"); s.tick(1); s.fix({ t: 1, ...put(4, 246), speed: 0, acc: 4 }); s.mark("buoy"); assert.equal(s.cfg.course.buoys.length, 2); assert.ok(!held.est, "steering uses it straight away");
+});
+
+test("a buoy is only exact on the day it was marked from the boat", () => {
+  const DAY = 864e5, today = { ...put(0, 85), seen: NOW }, old = { ...put(0, 170), seen: NOW - 3 * DAY, acc: 4 }, tapped = put(0, 250), c = { buoys: [today, old, tapped], finish: null }, t = forToday(c, NOW);
+  assert.deepEqual(c.buoys.map(b => isExact(b, NOW)), [true, false, false]); assert.deepEqual(t.buoys.map(b => !!b.est), [false, true, true]); assert.equal(t.buoys[0], today); assert.ok(t.buoys[1].acc >= 12); assert.ok(!old.est, "the saved course is left alone");
+  const m = markBuoy(c, { ...put(8, 170), acc: 4 }, NOW); assert.equal(m.was, old); assert.ok(Math.abs(project(at)(m.buoy)[0] - 8) < 0.1, "an old mark is replaced, not averaged"); assert.equal(markBuoy(c, { ...put(9, 246), acc: 4 }, NOW).was, tapped, "a tap on the map counts too");
+});
+test("a mark some way from a rough buoy asks which it is", () => {
+  const e = { ...put(0, 170), est: true, acc: 10 }, c = { buoys: [e, { ...put(0, 85), seen: NOW }], finish: null }; assert.equal(mightBe(c, put(45, 170), NOW).buoy, e); assert.equal(mightBe(c, put(12, 170), NOW), null); assert.equal(mightBe(c, put(200, 170), NOW), null); assert.equal(mightBe(c, put(3, 85), NOW), null);
+  const m = markBuoy(c, { ...put(45, 170), acc: 4 }, NOW, e); assert.equal(m.course.buoys.length, 2); assert.equal(m.was, e);
+});
+for (const off of [5, 8, 10]) test(`the turn is still called with the buoy ${off} m from where it's marked`, () => {
+  for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3, c = { buoys: [{ ...put(off * Math.sin(a), 150 + off * Math.cos(a)), type: "turn", acc: 4 }], finish: put(0, 0) }, n = new Navigator(c, { turnAt: 5 }); let said = 0; for (let t = 0, y = 60; y < 156 && !said; t += 0.25, y += 1) { if (Math.round(t * 4) % 4 === 0) n.fix({ t, ...put(0, y), speed: 4, head: 0, acc: 4 }); if (n.tick(t, 8, 4).say?.startsWith("Turn") || n.flash?.text === "TURN") said = y; } assert.ok(said > 115, `angle ${k * 60}: ${said}`); }
 });
 
 // ---- camera: a stick figure rowing, seen from any angle

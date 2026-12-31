@@ -1,7 +1,7 @@
 // One outing: fuses strokes, GPS, the workout and Hal. No DOM here, so tests can drive it.
 import { StrokeDetector, SplitTracker, splitOf } from "./signal.js";
 import * as H from "./hal.js";
-import { Navigator, markBuoy } from "./course.js";
+import { Navigator, markBuoy, mightBe } from "./course.js";
 import { readStroke } from "./body.js";
 
 export const amountText = (kind, n) => kind === "distance" ? `${n.toLocaleString("en-GB")} m` : kind === "time" ? (n % 60 ? H.fmtTime(n) : `${n / 60} min`) : `${n} strokes`;
@@ -108,8 +108,8 @@ export class Session {
   /** What the camera saw in one frame: a reading from body.js, or null if the rower wasn't clear. */
   pose(t, reading) { this.frames.push(reading ? { t, ...reading } : { t, none: true }); if (this.frames.length > 200) this.frames.splice(0, 60); }
   mark(what) {
-    const f = this.gps.last, c = this.cfg.course ??= { buoys: [], finish: null }; if (!f || this.now - f.t > 6) { this.say("GPS is weak. Trust your eyes.", "answer"); return null; }
-    const p = { lat: f.lat, lon: f.lon }; if (what === "finish") c.finish = p; else { const { course, buoy, was } = markBuoy(c, { ...p, acc: f.acc }); if (was) { for (const k of Object.keys(was)) delete was[k]; Object.assign(was, buoy); } else c.buoys = course.buoys; }     // changed in place, so the steering follows at once
+    const f = this.gps.last, c = this.cfg.course ??= { buoys: [], finish: null }; if (!f || this.now - f.t > 6 || f.acc > 20) { this.say("GPS is weak. Trust your eyes.", "answer"); return null; }
+    const p = { lat: f.lat, lon: f.lon }; if (what === "finish") c.finish = p; else { const at = { ...p, acc: f.acc }, may = mightBe(c, at), { course, buoy, was } = markBuoy(c, at, undefined, may && may.buoy === this.nav?.target ? may.buoy : null); if (was) { for (const k of Object.keys(was)) delete was[k]; Object.assign(was, buoy); } else c.buoys = course.buoys; }     // changed in place, so the steering follows at once
      this.say(what === "finish" ? "Finish marked." : "Buoy marked.", "answer"); return c;
   }
   /** One length of the course is done: call it, and be ready to go again. */

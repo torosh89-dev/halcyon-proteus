@@ -16,16 +16,27 @@ export function inOrder(course, from = course.finish) {
   return out;
 }
 
-/** Marks a buoy from the boat. Beside one placed from the beach, this confirms it; beside one already confirmed, it averages the two. Otherwise it's a new buoy.
- *  Returns {course, buoy, was}: was is the buoy it replaced, if any. */
-export function markBuoy(course, p, now = Date.now()) {
-  const q = project(p), here = { lat: p.lat, lon: p.lon, acc: Math.max(3, Math.round(p.acc ?? 5)), seen: now }, near = course.buoys.map(b => ({ b, d: gap([0, 0], q(b)) })).filter(({ b, d }) => d <= (b.est ? Math.min(40, Math.max(15, 2 * b.acc)) : b.seen ? 8 : 0)).sort((x, y) => x.d - y.d)[0], was = near?.b;
-  const { est, acc, seen, n, lat, lon, ...kept } = was ?? {}, k = was && !est ? Math.min(n ?? 1, 9) : 0, buoy = { ...kept, ...here, ...(k && { ...unproject(p, q(was).map(v => v * k / (k + 1))), acc: Math.max(2, Math.round(Math.min(acc ?? 5, here.acc))) }), n: k + 1 };
+const day = t => new Date(t).toDateString();
+/** Buoys swing, drift and get moved, so a position is only good enough to time a turn by on the day it was marked from the boat. */
+export const isExact = (b, now = Date.now()) => !b.est && !!b.seen && day(b.seen) === day(now);
+/** The course to race now: every buoy not marked from the boat today is an estimate. */
+export const forToday = (course, now = Date.now()) => ({ ...course, buoys: course.buoys.map(b => isExact(b, now) ? b : { ...b, est: true, acc: Math.max(b.acc ?? 0, b.est ? 3 : 12) }) });
+/** An estimate further off than markBuoy would settle by itself, but near enough that it may be the same buoy: worth asking. */
+export function mightBe(course, p, now = Date.now()) {
+  const q = project(p), all = course.buoys.map(b => ({ b, d: gap([0, 0], q(b)) })).sort((x, y) => x.d - y.d); if (!all.length || all.some(({ b, d }) => d <= grip(b, now))) return null; const { b, d } = all[0]; return !isExact(b, now) && d <= 90 ? { buoy: b, off: d } : null;
+}
+const grip = (b, now) => isExact(b, now) ? 8 : Math.min(40, Math.max(15, 2 * (b.acc ?? 12)));
+
+/** Marks a buoy from the boat. Beside one placed from the beach, this confirms it; beside one already marked today, it averages the two. Otherwise it's a new buoy.
+ *  as: the buoy it is known to be. Returns {course, buoy, was}: was is the buoy it replaced, if any. */
+export function markBuoy(course, p, now = Date.now(), as = null) {
+  const q = project(p), here = { lat: p.lat, lon: p.lon, acc: Math.max(3, Math.round(p.acc ?? 5)), seen: now }, near = course.buoys.map(b => ({ b, d: gap([0, 0], q(b)) })).filter(({ b, d }) => as ? b === as : d <= grip(b, now)).sort((x, y) => x.d - y.d)[0], was = near?.b;
+  const { est, acc, seen, n, lat, lon, ...kept } = was ?? {}, k = was && isExact(was, now) ? Math.min(n ?? 1, 9) : 0, buoy = { ...kept, ...here, ...(k && { ...unproject(p, q(was).map(v => v * k / (k + 1))), acc: Math.max(2, Math.round(Math.min(acc ?? 5, here.acc))) }), n: k + 1 };
   return { course: { ...course, buoys: was ? course.buoys.map(b => b === was ? buoy : b) : [...course.buoys, buoy] }, buoy, was };
 }
-/** Puts buoys found from the beach on a course. One already confirmed from the boat stays where the boat put it, and takes only its type. */
+/** Puts buoys found from the beach on a course. One marked from the boat today stays where the boat put it, and takes only its type. */
 export function addFound(course, found, now = Date.now()) {
-  const left = course.buoys.filter(b => b.seen && !b.est), buoys = found.map(f => { const q = project(f), i = left.findIndex(b => gap([0, 0], q(b)) <= Math.max(10, f.acc)); if (i >= 0) return { ...left.splice(i, 1)[0], type: f.type }; return { lat: f.lat, lon: f.lon, type: f.type, est: true, acc: Math.max(3, Math.round(f.acc)), seen: now }; });
+  const left = course.buoys.filter(b => isExact(b, now)), buoys = found.map(f => { const q = project(f), i = left.findIndex(b => gap([0, 0], q(b)) <= Math.max(10, f.acc)); if (i >= 0) return { ...left.splice(i, 1)[0], type: f.type }; return { lat: f.lat, lon: f.lon, type: f.type, est: true, acc: Math.max(3, Math.round(f.acc)), seen: now }; });
   return { ...course, buoys };
 }
 
@@ -96,14 +107,19 @@ export class Navigator {
       if (dist < 40 && along >= 0) { this.done = true; const run = { time: t - this.t0, legs: this.splits ?? [] }; this.runs.push(run); this.splits = []; out.ran = run; return out; }
     } else {
       // Three strokes out, count each one down; then the turn.
-      const est = this.rough, slack = est ? this.target.acc ?? 15 : 0, step = Math.min(Math.max(dps || 7, 4), 12), r = dist - this.cfg.turnAt, facing = rel === null || Math.abs(rel) < 60;
+      const est = this.rough, slack = est ? this.target.acc ?? 15 : 0, step = Math.min(Math.max(dps || 7, 4), 12);
+      // Both the buoy's place and the boat's are a few metres out, so passing beside the mark counts as reaching it, and the call comes a touch early rather than never.
+      const early = Math.min(4, 0.5 * Math.hypot(this.target.acc ?? 0, this.acc ?? 0)), side = rel === null ? 0 : dist * Math.abs(Math.sin(rel * rad)), level = rel !== null && this.count < 2 && side < 8 + early && Math.abs(rel) < 110, reach = this.cfg.turnAt + early, r = level && dist * Math.cos(rel * rad) <= reach ? 0 : dist - reach, facing = rel === null || Math.abs(rel) < 60 || (level && dist < 20);
       if (est) { if (dist <= 40 + slack && !this.said.has("eyes")) { for (const m of [...MARKS, "eyes"]) this.said.add(m); this.lastSay = t; out.say = `${this.metres(dist)} Trust your eyes.`; return out; } }
-      else if (this.turned === null && facing && r <= 3 * step) {
-        const n = r <= 0 ? 0 : Math.ceil(r / step);
+      else if (this.turned === null && facing && r <= 3 * step && (r <= 0 ? 0 : Math.ceil(r / step)) < this.count) {
+        const n = Math.max(r <= 0 ? 0 : Math.ceil(r / step), this.count === 2 ? 1 : 0);                  // a GPS jump never swallows the last count
         if (n < this.count) { this.count = n; this.lastSay = t;
           if (n) { this.flash = { kind: "count", text: String(n), until: t + 6 }; out.say = ["", "One.", "Two.", "Three."][n]; }
           else if (this.target.type === "slalom") { this.turned = { t, h: w.heading }; this.flash = { kind: "pass", text: "PASS", side: this.side, until: t + 1.6 }; }
           else { this.turned = { t, h: w.heading }; this.flash = { kind: "turn", text: "TURN", side: this.side, until: t + 2.4 }; out.say = "Turn. Turn. Turn."; } return out; }
+      }
+      else if (this.turned === null && this.target.type !== "slalom" && this.min < 25 && dist < 30 && w.heading !== null && Math.abs(rel) > 80 && Math.abs(wrap(w.heading - bearing(this.from, b))) < 60) {        // going past it without a call: better late than silent
+        this.count = 0; this.lastSay = t; this.turned = { t, h: w.heading }; this.flash = { kind: "turn", text: "TURN", side: this.side, until: t + 2.4 }; out.say = "Turn. Turn. Turn."; return out;
       }
       const swung = est ? w.heading !== null && Math.abs(wrap(w.heading - bearing(this.from, b))) > 100 : this.turned?.h != null && w.heading !== null && Math.abs(wrap(w.heading - this.turned.h)) > 70, next = this.legs[this.i + 1];
       const missed = next && this.min < 40 && dist > this.min + 8 && gap(w.p, this.q(next)) < dist;

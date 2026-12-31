@@ -1,6 +1,6 @@
 // "Mark from the beach": pictures from a few spots along the sand, buoys found in each, then placed on the map. Pictures are studied on the phone and not kept.
 import { spot, snap, steady, guess } from "./spot.js";
-import { aim, locate, sortCourse, readExif } from "./fix.js";
+import { aim, locate, sortCourse, readExif, Lens } from "./fix.js";
 import { project } from "./course.js";
 import { Chart } from "./map.js";
 
@@ -24,16 +24,18 @@ const compass = {
 /** app: {here, gps, gpsText, toast, openSheet, sheet, draft, keepDraft, save, close}. draft: pictures from an earlier try, so a closed app loses nothing. */
 export function beachScreen(host, app) {
   const el = document.createElement("div"); el.className = "boat shore"; host.append(el);
-  let mode = "", stream = null, video = null, raf = 0, timer = 0, chart = null, shot = null, queue = [], zoom = 1, shut = false, busy = false, finds = [], result = null, lane = 0, tick = 0, run = 0, level = 0, told = false;
+  let mode = "", stream = null, video = null, raf = 0, timer = 0, chart = null, shot = null, queue = [], zoom = 1, shut = false, busy = false, finds = [], result = null, suspect = null, lane = 0, tick = 0, run = 0, level = 0, told = false, lens = new Lens();
   const kept = app.draft && Date.now() - app.draft.at < 3 * 3600e3 ? app.draft : { views: [], lands: [] }, views = kept.views, lands = kept.lands, store = () => app.keepDraft(views.length ? { at: Date.now(), views, lands } : null);
   const spots = () => views.reduce((a, v) => a.some(s => far(s, v) < APART) ? a : [...a, v], []), hint = t => { const e = $("#s-say", el); if (e && e.textContent !== t) e.textContent = t; };
   const grab = most => { const k = Math.min(1, most / Math.max(video.videoWidth, video.videoHeight)), c = document.createElement("canvas"); c.width = Math.round(video.videoWidth * k); c.height = Math.round(video.videoHeight * k); const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(video, 0, 0, c.width, c.height); return { c, img: x.getImageData(0, 0, c.width, c.height) }; };
   /** Reads directions off a camera frame, if the phone knows how it's held. */
-  const sense = ({ width: W, height: H }) => { const n = compass.now; if (!n || n.beta == null) return null; const f = LENS * Math.max(W, H) * zoom, a = aim({ ...n, turn: compass.north?.turn ?? 0 }, screen.orientation?.angle ?? window.orientation ?? 0, f); return { a, f, opts: Math.abs(a.up) < 25 ? { horizon: x => H / 2 + a.horizon(x - W / 2), rowsPerDegree: f * rad } : {} }; };
+  const sense = ({ width: W, height: H }) => { const n = compass.now; if (!n || n.beta == null) return null; const f = (lens.value ?? LENS * zoom) * Math.max(W, H), a = aim({ ...n, turn: compass.north?.turn ?? 0 }, screen.orientation?.angle ?? window.orientation ?? 0, f); return { a, f, opts: Math.abs(a.up) < 25 ? { horizon: x => H / 2 + a.horizon(x - W / 2), rowsPerDegree: f * rad } : {} }; };
+  /** Phones freeze the camera behind a call or another app, and the compass drifts meanwhile, so both start afresh. */
+  const wake = () => { if (shut || document.hidden || mode !== "live" || busy) return; const t = stream?.getVideoTracks()[0]; if (stream && t?.readyState === "live" && !t.muted && !video.paused) return; stopCamera(); compass.flat = []; compass.rough = null; goLive(); }, back = () => { if (!document.hidden) setTimeout(wake, 400); };
   const later = () => new Promise(r => setTimeout(r, 0));
 
   function stopCamera() { cancelAnimationFrame(raf); clearTimeout(timer); clearInterval(tick); stream?.getTracks().forEach(t => t.stop()); stream = video = null; }
-  function close() { if (shut) return; shut = true; stopCamera(); compass.off(); chart?.stop(); el.remove(); app.close(); }
+  function close() { if (shut) return; shut = true; document.removeEventListener("visibilitychange", back); stopCamera(); compass.off(); chart?.stop(); el.remove(); app.close(); }
   const frame = (title, body, foot, left = "Close") => { chart?.stop(); chart = null; el.innerHTML = `<header><button class="back" data-s="${left === "Close" ? "close" : "live"}">‹ ${left}</button><h2>${title}</h2><span></span></header><div class="hold">${body}</div><footer>${foot}</footer>`; };
 
   // ------------------------------------------------------------ looking through the camera
@@ -46,7 +48,7 @@ export function beachScreen(host, app) {
     if (!stream) {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw 0; const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "environment", width: { ideal: 3840 }, height: { ideal: 2160 } } }); if (shut) return s.getTracks().forEach(t => t.stop());
-        stream = s; video = document.createElement("video"); video.muted = video.playsInline = true; video.setAttribute("playsinline", ""); video.srcObject = s; await video.play().catch(() => {}); zoom = 1;
+        stream = s; video = document.createElement("video"); video.muted = video.playsInline = true; video.setAttribute("playsinline", ""); video.srcObject = s; const t = s.getVideoTracks()[0]; t.onended = wake; t.onmute = () => setTimeout(wake, 1500); await video.play().catch(() => {}); zoom = 1; lens = new Lens();
       } catch (e) { stream = null; if (mode === "live" && !told) app.toast(e?.name === "NotAllowedError" ? "Camera access is off. Allow Camera for this site, or use photos." : "The camera isn't available. You can use photos instead."); told = true; return; }
     }
     if (mode !== "live" || mine !== run) return; zooms(); see(); look();
@@ -76,13 +78,13 @@ export function beachScreen(host, app) {
   }
   function look() {                                   // a quick look twice a second, for the boxes on the live picture
     clearTimeout(timer); if (mode !== "live" || !video) return;
-    if (!busy && video.videoWidth) { const { img } = grab(1280), s = sense(img), g = spot(img, s?.opts), t = guess(g); finds = g.map((f, i) => ({ x: f.x / img.width, y: f.y / img.width, w: f.w / img.width, h: f.h / img.width, type: t[i] })); }
+    if (!busy && video.videoWidth) { const { img } = grab(1280), s = sense(img), g = spot(img, s?.opts), t = guess(g); if (s) lens.see(g, s.a.heading, img.width, Math.max(img.width, img.height)); finds = g.map((f, i) => ({ x: f.x / img.width, y: f.y / img.width, w: f.w / img.width, h: f.h / img.width, type: t[i] })); }
     timer = setTimeout(look, 500);
   }
   async function take() {
     if (busy) return; const p = app.here(); if (!video?.videoWidth) return app.toast("The camera isn't ready yet."); if (!p) return app.toast("Still looking for GPS. Try again in a moment."); if (p.acc > 30) return app.toast("GPS is too rough here. Wait for it to settle."); if (!compass.now || !compass.north) return app.toast("I can't tell which way the phone points. Allow Motion for this site, or use photos."); if (views.length >= MOST) return app.toast("That's plenty of pictures. Place the buoys.");
     busy = true; hint("Hold still."); const film = [], north = { ...compass.north }; let last, s;
-    try { for (let i = 0; i < 6; i++) { last = grab(WIDE); s = sense(last.img); film.push(spot(last.img, s?.opts)); await new Promise(r => setTimeout(r, 120)); if (shut || mode !== "live") return; } } finally { busy = false; }
+    try { for (let i = 0; i < 4; i++) { last = grab(WIDE); s = sense(last.img); film.push(spot(last.img, s?.opts)); await new Promise(r => setTimeout(r, 120)); if (shut || mode !== "live") return; } } finally { busy = false; }
     const { width: W, height: H } = last.img, l = (x, y) => s.a.look(x - W / 2, y - H / 2);
     review({ ...last, finds: steady(film), at: { lat: p.lat, lon: p.lon, acc: p.acc, heading: s.a.heading, sd: north.sd, from: "compass" }, read: (x, y, h) => ({ az: l(x, y).az, ...(h && { h: l(x, y - h).up - l(x, y).up }) }) });
   }
@@ -99,7 +101,7 @@ export function beachScreen(host, app) {
 
   // ------------------------------------------------------------ checking a picture
   function review(s) {
-    mode = "check"; cancelAnimationFrame(raf); clearTimeout(timer); clearInterval(tick); const W = s.img.width, H = s.img.height, tag = () => { const t = guess(s.finds.map(f => ({ h: f.h ?? NaN }))); s.finds.forEach((f, i) => { f.type = t[i]; }); }; shot = s; s.marks = []; tag();
+    mode = "check"; cancelAnimationFrame(raf); clearTimeout(timer); clearInterval(tick); const W = s.img.width, H = s.img.height, tag = () => { const t = guess(s.finds.map(f => ({ h: f.h ?? NaN, fat: f.fat }))); s.finds.forEach((f, i) => { f.type = t[i]; }); }; shot = s; s.marks = []; tag();
     const ys = s.finds.map(f => f.y), xs = s.finds.map(f => f.x), v = s.view = s.finds.length ? { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, zoom: Math.min(6, Math.max(1, 0.7 * W / (Math.max(...xs) - Math.min(...xs) + W / 12))) } : { x: W / 2, y: H / 2, zoom: 1 };
     frame("Check it", `<canvas id="s-see" aria-label="The picture. Tap a buoy to add it or take it away"></canvas><div class="zoom"><button data-s="in" aria-label="Zoom in">+</button><button data-s="out" aria-label="Zoom out">−</button></div>`,
       `<p id="s-say" aria-live="polite"></p><div class="row"><button class="btn" data-s="land">Landmark</button><button class="btn" data-s="live">Again</button></div><button class="btn go" data-s="use">Use this picture</button>`, "Camera");
@@ -125,29 +127,30 @@ export function beachScreen(host, app) {
     const m = new Chart($(".fill", box), { onTap: p => { m.stop(); box.remove(); done(p); } }); m.look(shot.at, 16); m.set(lands.map(l => ({ ...l, label: l.id })), shot.at); $("[data-p]", box).onclick = e => { e.stopPropagation(); m.stop(); box.remove(); };
   }
   function use() {
-    const s = shot; if (!s?.finds.length) return; views.push({ ...s.at, sights: s.finds.map(f => ({ ...s.read(f.x, f.y, f.h), ...(f.rgb && { rgb: f.rgb }) })), marks: s.marks.map(m => ({ id: m.id, az: s.read(m.x, m.y).az })) }); store(); compass.flat = []; navigator.vibrate?.(60);
+    const s = shot; if (!s?.finds.length) return; views.push({ ...s.at, sights: s.finds.map(f => ({ ...s.read(f.x, f.y, f.h), ...(f.rgb && { rgb: f.rgb }), ...(f.h >= 12 && { fat: f.fat }) })), marks: s.marks.map(m => ({ id: m.id, az: s.read(m.x, m.y).az })) }); store(); compass.flat = []; navigator.vibrate?.(60);
     if (queue.length) return nextPhoto(); const n = spots().length; goLive(); if (n >= NEED) app.toast("That's enough spots. Place the buoys, or add more to sharpen them.");
   }
 
   // ------------------------------------------------------------ the answer
   async function place() {
     stopCamera(); mode = "place"; run++; frame("Working it out", "", "<p>Lining up your pictures.</p>", "Camera"); await later(); await later(); if (shut || mode !== "place") return;
-    const r = locate(views, lands); if (!r.ok) { app.toast(r.why); return goLive(); } const kinds = sortCourse(r.buoys, r.spots); result = r.buoys.map((b, i) => ({ ...b, ...kinds[i] })).sort((a, b) => a.out - b.out); lane = 0; const lanes = 1 + Math.max(...result.map(b => b.lane));
-    frame("Your buoys", `<div class="fill"></div>`, `${lanes > 1 ? `<div class="seg">${Array.from({ length: lanes }, (_, i) => `<button data-lane="${i}">Lane ${i + 1}</button>`).join("")}</div>` : ""}<div class="group found" id="s-list"></div><p class="small" id="s-say">${r.why ?? `${lanes > 1 ? "Lanes run left to right, looking out to sea. " : ""}Tap a buoy to change its kind.`}</p><button class="btn go" data-s="save">Use these buoys</button>`, "Add a spot");
+    views.forEach((v, i) => { v.n = i + 1; }); const r = locate(views, lands); if (!r.ok) { app.toast(r.why); return goLive(); } const kinds = sortCourse(r.buoys, r.spots); suspect = r.suspect ?? null; result = r.buoys.map((b, i) => ({ ...b, ...kinds[i] })).sort((a, b) => a.out - b.out); lane = 0; const lanes = 1 + Math.max(...result.map(b => b.lane));
+    frame("Your buoys", `<div class="fill"></div>`, `${lanes > 1 ? `<div class="seg">${Array.from({ length: lanes }, (_, i) => `<button data-lane="${i}">Lane ${i + 1}</button>`).join("")}</div>` : ""}<div class="group found" id="s-list"></div><p class="small" id="s-say">${r.why ?? `${lanes > 1 ? "Lanes run left to right, looking out to sea. " : ""}Tap a buoy to change its kind.`}</p>${suspect && views.length > NEED ? `<button class="btn" data-s="skip">Try without picture ${suspect.n}</button>` : ""}<button class="btn go" data-s="save">Use these buoys</button>`, "Add a spot");
     chart = new Chart($(".fill", el), { onTap: (_, i) => { const b = chart.marks[i]?.of; if (b) flip(b); } }); chart.fit([...result, ...views]); show();
   }
-  const mine = () => result.filter(b => b.lane === lane);
-  function flip(b) { b.type = b.type === "turn" ? "slalom" : "turn"; b.sure = true; show(); }
+  const mine = () => result.filter(b => b.lane === lane && !b.stray), odd = () => result.filter(b => b.stray);
+  function flip(b) { if (b.stray) { b.stray = false; b.lane = lane; b.sure = true; return show(); } b.type = b.type === "turn" ? "slalom" : "turn"; b.sure = true; show(); }
   function show() {
-    const m = mine(), rest = result.filter(b => b.lane !== lane); chart.set([...m.map((b, i) => ({ lat: b.lat, lon: b.lon, acc: b.acc, est: true, type: b.type, label: i + 1, of: b })), ...rest.map(b => ({ lat: b.lat, lon: b.lon, type: b.type, done: true, label: "", loose: true }))], null); el.querySelectorAll("[data-lane]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.lane === lane));
-    $("#s-list", el).innerHTML = m.map((b, i) => `<button class="item" data-b="${i}"><span><b>${i + 1}. ${b.type === "turn" ? "Turning buoy" : "Slalom buoy"}</b><small>${Math.round(b.out)} m out, within about ${Math.max(3, Math.round(b.acc))} m${b.sure ? "" : ". Check its kind"}</small></span><span class="mute">Change</span></button>`).join("");
+    const m = mine(), rest = result.filter(b => b.lane !== lane || b.stray); chart.set([...m.map((b, i) => ({ lat: b.lat, lon: b.lon, acc: b.acc, est: true, type: b.type, label: i + 1, of: b })), ...rest.map(b => ({ lat: b.lat, lon: b.lon, type: b.type, done: true, label: b.stray ? "?" : "", loose: true, of: b.stray ? b : null }))], null); el.querySelectorAll("[data-lane]").forEach(b => b.setAttribute("aria-pressed", +b.dataset.lane === lane));
+    $("#s-list", el).innerHTML = m.map((b, i) => `<button class="item" data-b="${i}"><span><b>${i + 1}. ${b.type === "turn" ? "Turning buoy" : "Slalom buoy"}</b><small>${Math.round(b.out)} m out, within about ${Math.max(3, Math.round(b.acc))} m${b.sure ? "" : ". Check its kind"}</small></span><span class="mute">Change</span></button>`).join("") + odd().map((b, i) => `<button class="item" data-odd="${i}"><span><b>Left out</b><small>${Math.round(b.out)} m out. Doesn't fit a lane, so it may be a boat</small></span><span class="mute">Add</span></button>`).join("");
   }
   el.onclick = e => {
     e.stopPropagation(); const b = e.target.closest("button"); if (!b) return; const d = b.dataset, k = d.s;
-    if (d.zoom) { zoom = +d.zoom; stream?.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom }] }).then(zooms, () => { zoom = 1; zooms(); }); } if (d.lane) { lane = +d.lane; show(); } if (d.b) flip(mine()[d.b]);
+    if (d.zoom) { zoom = +d.zoom; lens = new Lens(); stream?.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom }] }).then(zooms, () => { zoom = 1; zooms(); }); } if (d.lane) { lane = +d.lane; show(); } if (d.b) flip(mine()[d.b]); if (d.odd) flip(odd()[d.odd]);
     if (k === "close") close(); if (k === "live") { queue = []; goLive(); } if (k === "take") take(); if (k === "use") use(); if (k === "land") shot.toggle(); if (k === "in" || k === "out") { shot.view.zoom = Math.min(12, Math.max(1, shot.view.zoom * (k === "in" ? 1.6 : 1 / 1.6))); shot.draw(); }
+    if (k === "skip") { views.splice(views.indexOf(suspect), 1); store(); place(); }
     if (k === "place") place(); if (k === "wipe") { views.length = lands.length = 0; store(); goLive(); }
     if (k === "save") { const found = mine().map(({ lat, lon, acc, type }) => ({ lat, lon, acc, type })); views.length = lands.length = 0; store(); app.save(found); close(); }
   };
-  compass.on(); goLive();
+  document.addEventListener("visibilitychange", back); compass.on(); goLive();
 }

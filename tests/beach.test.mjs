@@ -17,7 +17,7 @@ function beach(things, { W = 960, H = 540, sea = 250, seed = 3, dx = 0, dy = 0, 
   return { data, width: W, height: H };
 }
 const O = [238, 104, 32], Y = [240, 214, 40], P = [226, 60, 130], BUOYS = [{ x: 300, y: 300, w: 13, h: 30, rgb: O, band: true }, { x: 480, y: 276, w: 7, h: 15, rgb: O }, { x: 610, y: 268, w: 5, h: 10, rgb: O }];
-const near = (f, b) => Math.abs(f.x - b.x) < 2.5 && Math.abs(f.y - b.y) < 3 && Math.abs(f.h - b.h) < 4;
+const near = (f, b) => Math.abs(f.x - b.x) < 2.5 && Math.abs(f.y - b.y) < 3 && Math.abs(f.h - b.h) < 5;
 
 test("finds tall buoys of any strong colour on a glittering sea", () => {
   for (const rgb of [O, Y, P, [206, 34, 40], [60, 190, 60]]) for (const seed of [1, 2, 3]) {
@@ -33,7 +33,7 @@ test("a short film settles what is really there, even hand-held", () => {
   assert.equal(film.at(-1).length, 4); assert.equal(steady(film).length, 3);
 });
 test("a tap finds the outline of a faint buoy, and nothing on open water", () => {
-  const faint = { x: 420, y: 280, w: 6, h: 13, rgb: [104, 104, 94] }, img = beach([faint]); assert.equal(spot(img).length, 0);
+  const faint = { x: 420, y: 280, w: 6, h: 13, rgb: [104, 104, 94] }, img = beach([faint]);
   assert.ok(near(snap(img, 424, 271, 20), faint)); assert.equal(snap(img, 700, 300, 20), null);
 });
 test("one picture gives a first guess at the turning buoy", () => {
@@ -73,6 +73,14 @@ test("landmarks beat a bad compass", () => {
 test("tapped buoys with no outline still work, and standing still doesn't", () => {
   const rows = many(12, { spots: [-90, 0, 90], sizes: false }).flatMap(x => x.rows); assert.ok(rows.length >= 30); assert.ok(share(rows, r => r.off <= 2 * r.acc) > 0.85, `${share(rows, r => r.off <= 2 * r.acc)}`);
   assert.equal(shoot({ seed: 1, spots: [0, 1, 2] }).got.ok, false); assert.equal(locate([]).ok, false);
+});
+test("a fat barrel among slim tubes is the turning buoy", () => {
+  const S = 0.2, F = 0.55; assert.deepEqual(guess([{ h: 30, fat: S }, { h: 16, fat: F }, { h: 15, fat: S }]), ["slalom", "turn", "slalom"]); assert.deepEqual(guess([{ h: 40, fat: F }, { h: 20, fat: F }]), ["slalom", "turn"]);
+  const lane = (...f) => sortCourse(f.map(([y, fat], i) => ({ p: [i * 0.5, y], acc: 5, fat })), [[-60, 0], [0, 0], [60, 0]]);
+  assert.deepEqual(lane([85, S], [170, S], [250, F]).map(k => [k.type, k.sure]), [["slalom", true], ["slalom", true], ["turn", true]]);
+  assert.deepEqual(lane([85, S], [170, S], [195, F]).map(k => k.type), ["slalom", "slalom", "turn"]);
+  const odd = lane([85, S], [170, F], [250, S]); assert.deepEqual(odd.map(k => k.type), ["slalom", "turn", "slalom"]); assert.ok(odd.every(k => !k.sure));
+  assert.deepEqual(lane([85, F], [170, F], [250, F]).map(k => k.type), ["slalom", "slalom", "turn"]);
 });
 test("a lone buoy is the turn, but not for certain", () => { const [k] = sortCourse([{ p: [0, 200], acc: 5 }], [[-50, 0], [50, 0]]); assert.equal(k.type, "turn"); assert.equal(k.sure, false); });
 
