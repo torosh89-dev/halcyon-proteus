@@ -13,8 +13,10 @@ for (const s of SITES) {
   copy(at("site/js/colours.js"), join(to, "shared/colours.js")); copy(at("site/settings.js"), join(to, "settings.js")); cpSync(at("site/audio"), join(to, "audio"), { recursive: true });
   if (all.includes("figures.js")) copy(at("site/js/figures.js"), join(to, "shared/figures.js"));
   for (const f of list(at("sites/shared/fonts"))) if (f.endsWith(".txt") || all.includes("fonts/" + f)) copy(at("sites/shared/fonts", f), join(to, "shared/fonts", f));
-  for (const f of list(at("sites/shared/img"))) { const kind = f.split("-")[0]; if (kind === "cut" ? /"cut"|cut-\$/.test(all) : all.includes(`${kind}-`) && (!f.includes("-close") || all.includes(f))) copy(at("sites/shared/img", f), join(to, "shared/img", f)); }
-  for (const f of list(at("site/media/photos"))) if (!f.includes("-close") || /"close"|-close/.test(all)) copy(at("site/media/photos", f), join(to, "media/photos", f));
-  if (all.includes("figures/")) cpSync(at("site/media/figures"), join(to, "media/figures"), { recursive: true });
+  for (const f of list(at("sites/shared/img"))) { const kind = f.split("-")[0]; if (kind === "cut" ? /"cut"|cut-\$/.test(all) : new RegExp(`[\`"]${kind}-(\\$|[a-z]+\\.webp|[a-z]+-close)`).test(all) && (!f.includes("-close") || all.includes(f))) copy(at("sites/shared/img", f), join(to, "shared/img", f)); }
+  // pic(m) is the whole device, pic(m, "close") a close-up. Any other way of asking could mean either.
+  const asked = [...all.matchAll(/\b(?:pic|gl)\([\w.[\]]+(?:, ([^)]*))?/g)].map(m => m[1]?.match(/^"(\w+)"/)?.[1] ?? (m[1] ? "any" : "photo")), wants = k => asked.includes(k) || asked.includes("any") || all.includes("photos/");
+  for (const f of list(at("site/media/photos"))) if (wants(f.includes("-close") ? "close" : "photo")) copy(at("site/media/photos", f), join(to, "media/photos", f));
+  if (all.includes("figures/")) for (const f of list(at("site/media/figures"))) { const [m, n] = f.split(/[-.]/); if (all.includes(`figures/${m}-${n}`) || all.includes(`fig("${m}", ${n})`)) copy(at("site/media/figures", f), join(to, "media/figures", f)); }
 }
 console.log(`${SITES.length} sites packed in ${out}`);
