@@ -4,6 +4,7 @@ window.HALCYON = {
   address: "",     // postal address for privacy requests
   email: "",       // where enquiries and privacy requests go. When set, the form opens an email to it.
   updated: "30 December 2026",   // when the policies last changed
+  checked: "1 January 2027",     // when someone last checked the site against its accessibility statement
 
   // Colours customers can choose. true offers it, false hides it everywhere on the site.
   // The first one that is true is what people see before they choose. If only one is true, the colour buttons disappear.

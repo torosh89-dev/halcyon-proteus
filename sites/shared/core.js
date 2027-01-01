@@ -1,10 +1,12 @@
 // What the seven Halcyon sites share: the devices, the page changer, the enquiry form, Hal's voice, the policies and consent.
 // Each site's own folder holds its look (site.css) and its pages and page transition (site.js).
 import { COLOURS } from "../../site/js/colours.js";
+import { calm, sync, roles, mover, ANSWER, statement } from "../../site/js/access.js";
 import { LETTERS, BIRD } from "./mark.js";
+export { calm };
 export const media = p => new URL("../../site/media/" + p, import.meta.url).href, img = p => new URL("img/" + p, import.meta.url).href, audio = p => new URL("../../site/audio/" + p, import.meta.url).href;
 export const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)], esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-export const calm = matchMedia("(prefers-reduced-motion: reduce)"), hover = matchMedia("(hover: hover) and (pointer: fine)"), firm = window.HALCYON || {};
+export const hover = matchMedia("(hover: hover) and (pointer: fine)"), firm = window.HALCYON || {};
 
 // ------------------------------------------------------------------ the four devices. The words match site/js/site.js
 export const MODELS = [
@@ -67,7 +69,8 @@ export const wait = ms => new Promise(r => setTimeout(r, ms));
 export function words(el) { if (el.dataset.cut) return $$(".w > i", el); el.dataset.cut = 1; const walk = n => { for (const c of [...n.childNodes]) if (c.nodeType === 3) { const f = document.createDocumentFragment(); for (const bit of c.textContent.split(/(\s+)/)) if (!bit) continue; else if (/^\s+$/.test(bit)) f.append(" "); else { const w = document.createElement("span"), i = document.createElement("i"); w.className = "w"; i.textContent = bit; w.append(i); f.append(w); } c.replaceWith(f); } else if (c.nodeType === 1 && !c.matches("svg,img,picture")) walk(c); }; walk(el); return $$(".w > i", el); }
 export function rise(root, { delay = 0, step = 70, ms = 900, from = "translateY(112%)", q = "[data-rise]" } = {}) {
   if (calm.matches) return; let base = delay;
-  for (const el of $$(q, root)) { const ws = words(el); let line = -1, y = null; for (const w of ws) { const top = w.parentNode.offsetTop; if (y === null || Math.abs(top - y) > 8) { line++; y = top; } w.animate([{ transform: from }, { transform: "none" }], { duration: ms, delay: base + line * step, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" }); } base += (line + 1) * step; }
+  for (const el of $$(q, root)) { if (!el.dataset.cut) el.plain = el.innerHTML; const ws = words(el), runs = el.runs = []; let line = -1, y = null; for (const w of ws) { const top = w.parentNode.offsetTop; if (y === null || Math.abs(top - y) > 8) { line++; y = top; } runs.push(w.animate([{ transform: from }, { transform: "none" }], { duration: ms, delay: base + line * step, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" }).finished); } base += (line + 1) * step;
+    Promise.allSettled(runs).then(() => { if (el.runs === runs) { el.innerHTML = el.plain; delete el.dataset.cut; } }); }   // whole sentences again, which screen readers handle better than loose words
 }
 export const appear = (els, kf, { delay = 0, step = 60, ms = 700, easing = "cubic-bezier(.16,1,.3,1)" } = {}) => { if (!calm.matches) els.forEach((el, i) => el.animate(kf, { duration: ms, delay: delay + i * step, easing, fill: "backwards" })); };
 
@@ -88,21 +91,21 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-choi
 const SAYS = [["slide", "Longer, slower slide."], ["fade", "Don’t let it fade."], ["bank", "Every stroke’s money in the bank."], ["rushing", "Why does rushing the slide matter?", "Ask him this and he explains"]];
 const ICON = { play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15l13-7.500z"/></svg>', stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.500"/></svg>' };
 export const HAL = ["Hal is the voice in Aëtos, Proteus and the app. He listens to your rhythm through the motion sensor, picks one thing to fix, and says it in a few words. Ask him why and he explains.", "He works with no signal. His voice is made by a computer, and it’s the same recording you’ll hear in the boat."];
-export const says = () => `<ul class="says">${SAYS.map(([k, t, n]) => `<li><button type="button" data-say="${k}"><i>${ICON.play}</i><span>${t}${n ? `<small>${n}</small>` : ""}</span></button></li>`).join("")}</ul><p class="heard" role="status"></p>`;
+export const says = () => `<ul class="says">${SAYS.map(([k, t, n]) => `<li><button type="button" data-say="${k}"><i>${ICON.play}</i><span>${t}${n ? `<small>${n}</small>` : ""}</span></button></li>`).join("")}</ul>${ANSWER}<p class="heard" role="status"></p>`;
 let voice = null, saying = null; export const quiet = () => { voice?.pause(); if (saying) { $("i", saying).innerHTML = ICON.play; saying.classList.remove("on"); } saying = null; };
 document.addEventListener("click", e => { const b = e.target.closest("[data-say]"); if (!b) return; const same = b === saying, heard = $(".heard", b.closest(".view")); quiet(); heard.textContent = ""; if (same) return; saying = b; b.classList.add("on"); $("i", b).innerHTML = ICON.stop; voice = new Audio(audio(b.dataset.say + ".mp3")); voice.onended = quiet; voice.play().catch(err => { if (err.name !== "AbortError") { quiet(); heard.textContent = "Your browser wouldn’t play that. Try again with the sound on."; } }); });
 
 // ------------------------------------------------------------------ the enquiry. What you type stays while you move between pages
 const draft = {}; let want = new Set();
-export const enquiry = () => { if (!want.size && last) want.add(last.id); return `<form class="ask" novalidate><fieldset><legend>Which ones?</legend><div class="picks">${MODELS.map(m => `<label for="want-${m.id}"><input type="checkbox" id="want-${m.id}" value="${m.id}"${want.has(m.id) ? " checked" : ""}><span>${m.name}</span></label>`).join("")}</div><div class="tints">${MODELS.map(m => m.colours.length < 2 ? "" : `<label for="tint-${m.id}"${want.has(m.id) ? "" : " hidden"}>${m.name} colour<select id="tint-${m.id}" data-dye="${m.id}">${m.colours.map(c => `<option value="${c.id}"${c === m.colour ? " selected" : ""}>${c.name}</option>`).join("")}</select></label>`).join("")}</div></fieldset>
-<label for="who">Your name<input id="who" autocomplete="name" value="${esc(draft.who || "")}"></label><label for="mail">Your email<input id="mail" type="email" autocomplete="email" value="${esc(draft.mail || "")}"></label><label for="more">Anything else? <span>Your club, your boat, what you’d use it for</span><textarea id="more" rows="3">${esc(draft.more || "")}</textarea></label>
-<p class="fine">We only use this to reply to you. See the <a href="#privacy">privacy policy</a>.</p><button class="btn go">Write my enquiry</button><div class="sent" role="status"></div></form>`; };
+export const enquiry = () => { if (!want.size && last) want.add(last.id); return `<form class="ask" novalidate><p class="fine">Pick at least one device, and give your name and email.</p><fieldset><legend>Which ones?</legend><div class="picks">${MODELS.map(m => `<label for="want-${m.id}"><input type="checkbox" id="want-${m.id}" value="${m.id}"${want.has(m.id) ? " checked" : ""}><span>${m.name}</span></label>`).join("")}</div><div class="tints">${MODELS.map(m => m.colours.length < 2 ? "" : `<label for="tint-${m.id}"${want.has(m.id) ? "" : " hidden"}>${m.name} colour<select id="tint-${m.id}" data-dye="${m.id}">${m.colours.map(c => `<option value="${c.id}"${c === m.colour ? " selected" : ""}>${c.name}</option>`).join("")}</select></label>`).join("")}</div></fieldset>
+<label for="who">Your name<input id="who" autocomplete="name" required value="${esc(draft.who || "")}"></label><label for="mail">Your email<input id="mail" type="email" autocomplete="email" required value="${esc(draft.mail || "")}"></label><label for="more">Anything else? <span>Your club, your boat, what you’d use it for</span><textarea id="more" rows="3">${esc(draft.more || "")}</textarea></label>
+<p class="fine">We only use this to reply to you. See the <a href="#privacy">privacy policy</a>.</p><button class="btn go">Write my enquiry</button><div class="sent" id="sent" role="status"></div></form>`; };
 document.addEventListener("input", e => { if (e.target.closest(".ask") && ["who", "mail", "more"].includes(e.target.id)) draft[e.target.id] = e.target.value; });
 document.addEventListener("change", e => { const t = e.target; if (!t.closest?.(".picks")) return; want[t.checked ? "add" : "delete"](t.value); const c = $("#tint-" + t.value); if (c) c.parentNode.hidden = !t.checked; });
 document.addEventListener("click", e => { const w = e.target.closest("[data-want]"); if (w) { want.add(w.dataset.want); const c = $("#want-" + w.dataset.want); if (c && !c.checked) c.click(); } });
 document.addEventListener("submit", e => {
   const f = e.target; if (!f.matches(".ask")) return; e.preventDefault(); const out = $(".sent", f), who = $("#who", f), mail = $("#mail", f), more = $("#more", f).value.trim(), list = MODELS.filter(m => want.has(m.id)).map(m => m.colours.length < 2 ? m.name : `${m.name} in ${m.colour.name.toLowerCase()}`), bad = [];
-  for (const [x, ok] of [[who, who.value.trim()], [mail, /^\S+@\S+\.\S+$/.test(mail.value.trim())]]) { x.setAttribute("aria-invalid", !ok); if (!ok) bad.push(x); }
+  for (const [x, ok] of [[who, who.value.trim()], [mail, /^\S+@\S+\.\S+$/.test(mail.value.trim())]]) { x.setAttribute("aria-invalid", !ok); x.removeAttribute("aria-describedby"); if (!ok) bad.push(x); } bad[0]?.setAttribute("aria-describedby", "sent");
   if (!list.length || bad.length) { out.textContent = !list.length ? "Pick at least one device." : bad.includes(who) ? "Add your name, so we know who’s asking." : "Check your email address, so we can reply."; (list.length ? bad[0] : $(".picks input", f)).focus(); return; }
   const text = `Devices: ${list.join(", ")}\nName: ${who.value.trim()}\nEmail: ${mail.value.trim()}${more ? `\n\n${more}` : ""}`;
   out.innerHTML = firm.email ? `<p>Here’s your enquiry. It isn’t sent until you email it to <b>${esc(firm.email)}</b>.</p><pre></pre><div class="acts"><a class="btn" href="mailto:${encodeURIComponent(firm.email)}?subject=${encodeURIComponent("Enquiry: " + list.join(", "))}&body=${encodeURIComponent(text)}">Open in email</a><button class="btn" type="button">Copy it</button></div>` : `<p>Here’s your enquiry. <b>It hasn’t been sent</b>, because our inbox isn’t open yet. Copy it to keep it.</p><pre></pre><button class="btn" type="button">Copy it</button>`;
@@ -127,8 +130,8 @@ export const POLICY = {
 <h2>Other companies</h2><p>The site’s lettering, pictures and sound all come from the site itself, so no other company is contacted to show them. The service that hosts the site may set cookies it needs for security. Sites we link to have their own policies.</p>
 <h2>In your browser</h2><p>You can also clear or block local storage and cookies in your browser’s privacy settings. The site still works.</p><p>For more about how we handle information, see the <a href="#privacy">privacy policy</a>.</p>`],
 };
-const policy = k => `<article class="policy"><h1 data-rise>${POLICY[k][0]}</h1><p class="date">Last updated ${esc(firm.updated || "")}</p>${POLICY[k][1]()}</article>`;
-export const LINKS = `<a href="#privacy">Privacy policy</a><a href="#cookies">Cookie policy</a><button type="button" data-choices>Cookie choices</button>`;
+const policy = k => `<article class="policy"><h1 data-rise>${POLICY[k][0]}</h1><p class="date">${k === "accessibility" ? `Last checked ${esc(firm.checked || "")}` : `Last updated ${esc(firm.updated || "")}`}</p>${POLICY[k][1]()}</article>`;
+export const LINKS = `<a href="#privacy">Privacy policy</a><a href="#cookies">Cookie policy</a><a href="#accessibility">Accessibility</a><button type="button" data-choices>Cookie choices</button>${mover()}`;
 export const credit = fonts => `© 2027 Halcyon. Lettering in ${fonts}, under the SIL Open Font License.`;
 
 // ------------------------------------------------------------------ drop-down menus: a button marked data-menu opens the .mega beside it
@@ -138,18 +141,21 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") shut(true); 
 
 // ------------------------------------------------------------------ the page changer
 // pages: { name: { title, html(), ready?(view) } }. frame(name, html) puts the bar and footer round a page.
+// access: { can, gaps } adds lines that are true of this site only to the accessibility statement.
 // move({ old, view, from, to, back }) plays this site's transition: both are full-screen layers while it runs. enter(view) plays when the site first opens.
 export const state = { at: null, view: null, moving: false };
-export function start({ pages, frame, move, enter, still }) {
+export function start({ pages, frame, move, enter, still, access }) {
+  POLICY.accessibility = ["Accessibility statement", () => statement({ firm, fill, ...access })];
   for (const k in POLICY) pages[k] ??= { title: POLICY[k][0], html: () => policy(k) };
-  document.body.append(box); let track = () => {}, queue = false; const seen = [];
+  const skip = $(".skip"), top = document.createElement("nav"); top.setAttribute("aria-label", "Shortcuts"); skip.before(box, top); top.append(skip); skip.insertAdjacentHTML("afterend", mover("skip"));   // the keyboard meets these first
+  let track = () => {}, queue = false; const seen = [];
   const read = () => { const k = location.hash.slice(1); return pages[k] ? k : "home"; };
-  const make = k => { const v = document.createElement("div"); v.className = "view"; v.dataset.page = k; v.innerHTML = frame(k, `<main id="main">${pages[k].html()}</main>`); $$(`a[href="#${k}"]`, v).forEach(a => { if (!a.matches(".logo")) a.setAttribute("aria-current", "page"); }); return v; };
+  const make = k => { const v = document.createElement("div"); v.className = "view"; v.dataset.page = k; v.innerHTML = frame(k, `<main id="main">${pages[k].html()}</main>`); sync(v); roles(v); $$(`a[href="#${k}"]`, v).forEach(a => { if (!a.matches(".logo")) a.setAttribute("aria-current", "page"); }); return v; };
   const settle = (v, k, first) => { document.title = k === "home" ? document.documentElement.dataset.title : `${pages[k].title}, Halcyon`; track = morph(v); track(scrollY); if (model(k)) { last = model(k); remember(); } if (!first) { const h = $("h1", v) || $("main", v); h.tabIndex = -1; h.focus({ preventScroll: true }); } };
   const go = async () => {
     const to = read(), from = state.at; if (to === from) return; if (state.moving) { queue = true; return; } quiet();
     const old = state.view, view = make(to), y = scrollY, back = seen.at(-2) === to; if (back) seen.pop(); else seen.push(to);
-    if (!old) { document.body.prepend(view); state.at = to; state.view = view; pages[to].ready?.(view); settle(view, to, true); enter?.(view, to); return; }
+    if (!old) { top.after(view); state.at = to; state.view = view; pages[to].ready?.(view); settle(view, to, true); enter?.(view, to); return; }
     state.moving = true; state.at = to; state.view = view; shut(); document.documentElement.classList.add("moving"); document.documentElement.classList.remove("scrolled"); old.inert = true; old.classList.add("fixed"); view.classList.add("fixed", "new"); old.after(view); old.scrollTop = y; scrollTo({ top: 0, behavior: "instant" }); pages[to].ready?.(view);
     try { if (calm.matches) { still?.({ old, view, from, to }); await Promise.race([view.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 }).finished, wait(300)]); } else { await ready(view); await move({ old, view, from, to, back }); } } catch (err) { console.warn("The page changed without its animation.", err); }
     old.remove(); view.classList.remove("fixed", "new"); view.removeAttribute("style"); document.documentElement.classList.remove("moving"); state.moving = false; scrollTo({ top: 0, behavior: "instant" }); settle(view, to); document.dispatchEvent(new CustomEvent("arrive", { detail: to })); if (queue) { queue = false; go(); }

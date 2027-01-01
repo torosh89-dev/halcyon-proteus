@@ -1,7 +1,8 @@
 import { FIG } from "./figures.js";
 import { WORDS } from "./words.js";
 import { COLOURS } from "./colours.js";
-const $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)], calm = matchMedia("(prefers-reduced-motion: reduce)"), firm = window.HALCYON || {};
+import { calm, sync, roles, ANSWER, statement } from "./access.js";
+const $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)], firm = window.HALCYON || {};
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 // ------------------------------------------------------------------ the four devices
@@ -46,7 +47,7 @@ const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } cat
 const KEY = "halcyon-consent", PREFS = "halcyon-prefs", HALF_YEAR = 182 * 864e5;
 let consent = store.get(KEY); if (!consent || !(Date.now() - consent.at < HALF_YEAR)) { consent = null; store.del(KEY); store.del(PREFS); }
 const box = $("#consent"); let back = null;
-const decide = prefs => { consent = { prefs, at: Date.now() }; store.set(KEY, consent); if (prefs) remember(); else store.del(PREFS); box.hidden = true; back?.focus(); back = null; };
+const decide = prefs => { consent = { prefs, at: Date.now() }; store.set(KEY, consent); if (prefs) remember(); else store.del(PREFS); box.hidden = true; if (back?.isConnected) back.focus(); back = null; };
 const remember = () => { if (consent?.prefs) store.set(PREFS, { model: MODELS[at].id }); };
 function ask() {
   box.innerHTML = `<h2>Can we remember your place?</h2><p>With your permission, this site saves the model you were last looking at in your browser, so it’s there when you come back. We don’t use advertising or tracking cookies.</p><div class="acts"><button class="btn paper" type="button" data-c="yes">Allow</button><button class="btn paper" type="button" data-c="no">Don’t allow</button></div><div class="links"><button type="button" data-c="more">Choose</button><a href="#cookies">Cookie policy</a></div>`; box.hidden = false;
@@ -65,13 +66,13 @@ function paint() {
 }
 const look = on => { inside = on; show?.open(on ? 1 : 0); $("#open").setAttribute("aria-pressed", on); $("#top").classList.toggle("inside", on); $("#open").textContent = on ? "Close it up" : "Look inside"; };
 const go = (i, d) => { if (show) show.go(i, d); else { at = (i + 4) % 4; paint(); remember(); } };
-$("#prev").onclick = () => go(at - 1, -1); $("#next").onclick = () => go(at + 1, 1); $("#open").onclick = () => look(!inside);
+$("#prev").onclick = () => go(at - 1, -1); $("#next").onclick = () => go(at + 1, 1); $("#open").onclick = () => look(!inside); $("#turn").onclick = () => show?.turn(); $("#tilt").onclick = () => show?.tilt();
 $("#stage").addEventListener("keydown", e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); go(at + d, d); } });
 $("#models").addEventListener("click", e => { const b = e.target.closest("[data-view]"); if (!b) return; const pic = b.closest(".pic"), m = MODELS.find(m => m.id === pic.parentNode.id); m.view = b.dataset.view; pic.firstElementChild.src = photo(m, m.view); pic.querySelectorAll("[data-view]").forEach(x => x.setAttribute("aria-pressed", x === b)); });
 document.addEventListener("click", e => { const w = e.target.closest("[data-want]"), s = e.target.closest("[data-show]"); if (w) { $("#want-" + w.dataset.want).checked = true; sort(); } if (s) { go(MODELS.findIndex(m => m.id === s.dataset.show)); $("#top").scrollIntoView(); } });
 paint();
 import("./stage.js").then(({ stage }) => stage($("#stage"), MODELS.map(m => m.id), { start: at, colours: MODELS.map(m => m.colour), onchange: i => { at = i; paint(); remember(); } })).then(s => { show = s; MODELS.forEach((m, i) => s.dye(i, m.colour, true)); if (s.at !== at) s.go(at); document.body.classList.add("ready"); window.halcyonStage = s; })
-  .catch(err => { console.warn("No 3D here, so the site shows pictures instead.", err); $("#open").hidden = true; });
+  .catch(err => { console.warn("No 3D here, so the site shows pictures instead.", err); $("#open").hidden = $("#turn").hidden = $("#tilt").hidden = true; });
 
 // ------------------------------------------------------------------ the logo: its letters run together, drop by drop, and rise as the kingfisher
 {
@@ -94,11 +95,17 @@ import("./stage.js").then(({ stage }) => stage($("#stage"), MODELS.map(m => m.id
 const SAYS = [["slide", "Longer, slower slide."], ["fade", "Don’t let it fade."], ["bank", "Every stroke’s money in the bank."], ["rushing", "Why does rushing the slide matter?", "Ask him this and he explains"]];
 const ICON = { play: '<svg viewBox="0 0 24 24"><path d="M7 4.500v15l13-7.500z"/></svg>', stop: '<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>' };
 $("#says").innerHTML = SAYS.map(([k, t, n]) => `<li><button type="button" data-say="${k}"><i>${ICON.play}</i><span>${t}${n ? `<small>${n}</small>` : ""}</span></button></li>`).join("");
+$("#answer").innerHTML = ANSWER;
 let voice = null, saying = null; const quiet = () => { voice?.pause(); if (saying) saying.querySelector("i").innerHTML = ICON.play; saying = null; };
 $("#says").onclick = e => { const b = e.target.closest("button"); if (!b) return; const same = b === saying; quiet(); $("#heard").textContent = ""; if (same) return; saying = b; b.querySelector("i").innerHTML = ICON.stop; voice = new Audio(`audio/${b.dataset.say}.mp3`); voice.onended = quiet; voice.play().catch(err => { if (err.name !== "AbortError") { quiet(); $("#heard").textContent = "Your browser wouldn’t play that. Try again with the sound on."; } }); };
 
 // ------------------------------------------------------------------ the intro film and the shape-shifter
-const film = $("#film"), play = $("#play"); play.onclick = () => { quiet(); film.play().catch(() => { film.controls = true; play.hidden = true; }); }; film.onplay = () => { play.hidden = true; }; film.onended = film.onpause = () => { play.hidden = false; play.textContent = film.ended ? "Play it again" : "Carry on"; }; film.onclick = () => film.pause();
+const film = $("#film"), play = $("#play"); const label = t => { play.textContent = t; play.parentNode.classList.toggle("on", !film.paused && !film.ended); };
+play.onclick = () => { if (!film.paused && !film.ended) { film.pause(); return; } quiet(); film.play().catch(() => { film.controls = true; play.hidden = true; }); }; film.onplay = () => label("Pause"); film.onended = film.onpause = () => label(film.ended ? "Play it again" : "Carry on"); film.onclick = () => film.pause();
+{ // captions: there are no words in the film, so these name the sounds
+  const track = film.addTextTrack("captions", "English", "en"), b = $("#subs"); track.mode = "hidden"; for (const [from, to, t] of [[.5, 4.9, "[Plucked music]"], [5, 7, "[The snake hisses]"], [7.2, 9.2, "[The lion roars]"], [9.6, 11.5, "[The seal barks three times]"], [12, 16.8, "[Notes climb to a long chord]"]]) track.addCue(new VTTCue(from, to, t));
+  b.onclick = () => { const on = track.mode !== "showing"; track.mode = on ? "showing" : "hidden"; b.setAttribute("aria-checked", on); b.querySelector("b").textContent = on ? "on" : "off"; };
+}
 {
   const order = ["proteus", "snake", "lion", "seal"], el = $("#shift"); let k = 0, busy = false;
   const put = n => { const [w, h, d] = FIG[n]; return `<path fill="currentColor" fill-rule="evenodd" transform="translate(${200 - w} ${200 - h})" d="${d}"/>`; }; el.innerHTML = `<svg viewBox="0 0 200 200" aria-hidden="true">${put("proteus")}</svg>`;
@@ -113,7 +120,7 @@ const film = $("#film"), play = $("#play"); play.onclick = () => { quiet(); film
 // ------------------------------------------------------------------ the enquiry
 $("#form").onsubmit = e => {
   e.preventDefault(); const out = $("#sent"), who = $("#who"), mail = $("#mail"), want = $$("#picks :checked").map(x => { const m = MODELS.find(m => m.name === x.value); return m.colours.length < 2 ? m.name : `${m.name} in ${m.colour.name.toLowerCase()}`; }), bad = [];
-  for (const [f, ok] of [[who, who.value.trim()], [mail, /^\S+@\S+\.\S+$/.test(mail.value.trim())]]) { f.setAttribute("aria-invalid", !ok); if (!ok) bad.push(f); }
+  for (const [f, ok] of [[who, who.value.trim()], [mail, /^\S+@\S+\.\S+$/.test(mail.value.trim())]]) { f.setAttribute("aria-invalid", !ok); f.removeAttribute("aria-describedby"); if (!ok) bad.push(f); } bad[0]?.setAttribute("aria-describedby", "sent");
   if (!want.length || bad.length) { out.textContent = !want.length ? "Pick at least one model." : bad.includes(who) ? "Add your name, so we know who’s asking." : "Check your email address, so we can reply."; (bad[0] || $("#picks input")).focus(); return; }
   const text = `Models: ${want.join(", ")}\nName: ${who.value.trim()}\nEmail: ${mail.value.trim()}${$("#more").value.trim() ? `\n\n${$("#more").value.trim()}` : ""}`;
   out.innerHTML = firm.email ? `<p>Here’s your enquiry. It isn’t sent until you email it to <b>${esc(firm.email)}</b>.</p><pre></pre><div class="acts"><a class="btn paper" href="mailto:${encodeURIComponent(firm.email)}?subject=${encodeURIComponent("Enquiry: " + want.join(", "))}&body=${encodeURIComponent(text)}">Open in email</a><button class="btn" type="button">Copy it</button></div>`
@@ -138,11 +145,15 @@ const LEGAL = {
 <h2>Change your mind</h2><p>You can change your choice whenever you like. Refusing doesn’t switch off any part of the site.</p><p><button class="btn go" type="button" id="again">Cookie choices</button></p>
 <h2>Other companies</h2><p>The site’s lettering, 3D models, sound and film all come from the site itself, so no other company is contacted to show them. The service that hosts the site may set cookies it needs for security. Sites we link to have their own policies.</p>
 <h2>In your browser</h2><p>You can also clear or block local storage and cookies in your browser’s privacy settings. The site still works.</p><p>For more about how we handle information, see the <a href="#privacy">privacy policy</a>.</p>`],
+  accessibility: ["Accessibility statement", () => statement({ firm, fill,
+    can: ["<b>Turn the 3D device without dragging it.</b> The buttons beside it turn it and tilt it. The arrow keys change the model.", "<b>Skip the 3D.</b> Each device also has photographs and a written description further down the page."],
+    gaps: ["<b>The intro film</b> has captions but no spoken description. What happens in it is written beside it.", "<b>Look inside</b> is only a picture. We haven’t written a description of the parts it shows."] })],
 };
-let from = 0;
+let from = 0; const land = el => { el.tabIndex = -1; el.focus({ preventScroll: true }); };   // tells a screen reader where it now is
 function route() {
-  const k = location.hash.slice(1), page = LEGAL[k], el = $("#legal"), was = !el.hidden;
-  if (page) { if (!was) from = scrollY; $("#home").hidden = true; el.hidden = false; el.innerHTML = `<a href="#top">Back to the devices</a><h1>${page[0]}</h1><p>Last updated ${esc(firm.updated || "")}</p>${page[1]().replace(/^<p>/, '<p style="margin-top:24px">')}`; document.title = `${page[0]}, Halcyon`; const a = $("#again"); if (a) a.onclick = () => { back = a; choose(); }; scrollTo({ top: 0, behavior: "instant" }); el.focus({ preventScroll: true }); }
-  else if (was) { el.hidden = true; $("#home").hidden = false; document.title = "Halcyon rowing devices"; const t = k && document.getElementById(k); if (t) t.scrollIntoView({ behavior: "instant" }); else scrollTo({ top: from, behavior: "instant" }); }
+  const k = location.hash.slice(1), page = LEGAL[k], el = $("#legal"), was = !el.hidden, skip = $("a.skip"); skip.hash = page ? "legal" : "models"; skip.textContent = page ? "Skip to the page" : "Skip to the models";
+  if (page) { if (!was) from = scrollY; $("#home").hidden = true; el.hidden = false; el.innerHTML = `<a href="#top">Back to the devices</a><h1>${page[0]}</h1><p>${k === "accessibility" ? `Last checked ${esc(firm.checked || "")}` : `Last updated ${esc(firm.updated || "")}`}</p>${page[1]().replace(/^<p>/, '<p style="margin-top:24px">')}`; document.title = `${page[0]}, Halcyon`; sync(el); roles(el); const a = $("#again"); if (a) a.onclick = () => { back = a; choose(); }; scrollTo({ top: 0, behavior: "instant" }); land(el.querySelector("h1")); }
+  else if (was) { el.hidden = true; $("#home").hidden = false; document.title = "Halcyon rowing devices"; const t = k && document.getElementById(k); if (t) t.scrollIntoView({ behavior: "instant" }); else scrollTo({ top: from, behavior: "instant" }); land(t || $("#top")); }
 }
-addEventListener("hashchange", route); route(); if (!consent) ask();
+$("a.skip").onclick = e => { if (!$("#legal").hidden) { e.preventDefault(); land($("#legal h1")); } };
+addEventListener("hashchange", route); route(); sync(); roles(); if (!consent) ask();

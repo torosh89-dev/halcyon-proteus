@@ -8,9 +8,9 @@ const local = t => t.replaceAll("../../site/settings.js", "settings.js").replace
 for (const s of SITES) {
   const to = join(out, s), code = list(at("sites", s)).map(f => [f, read(at("sites", s, f), "utf8")]), all = code.map(c => c[1]).join("\n"); rmSync(to, { recursive: true, force: true });
   for (const [f, t] of code) put(join(to, f), local(t));
-  put(join(to, "shared/core.js"), read(at("sites/shared/core.js"), "utf8").replaceAll("../../site/js/colours.js", "./colours.js").replaceAll('"../../site/media/"', '"../media/"').replaceAll('"../../site/audio/"', '"../audio/"'));
+  put(join(to, "shared/core.js"), read(at("sites/shared/core.js"), "utf8").replaceAll("../../site/js/colours.js", "./colours.js").replaceAll("../../site/js/access.js", "./access.js").replaceAll('"../../site/media/"', '"../media/"').replaceAll('"../../site/audio/"', '"../audio/"'));
   for (const f of ["base.css", "mark.js"]) copy(at("sites/shared", f), join(to, "shared", f));
-  copy(at("site/js/colours.js"), join(to, "shared/colours.js")); copy(at("site/settings.js"), join(to, "settings.js")); cpSync(at("site/audio"), join(to, "audio"), { recursive: true });
+  for (const f of ["colours.js", "access.js"]) copy(at("site/js", f), join(to, "shared", f)); copy(at("site/settings.js"), join(to, "settings.js")); cpSync(at("site/audio"), join(to, "audio"), { recursive: true });
   if (all.includes("figures.js")) copy(at("site/js/figures.js"), join(to, "shared/figures.js"));
   for (const f of list(at("sites/shared/fonts"))) if (f.endsWith(".txt") || all.includes("fonts/" + f)) copy(at("sites/shared/fonts", f), join(to, "shared/fonts", f));
   for (const f of list(at("sites/shared/img"))) { const kind = f.split("-")[0]; if (kind === "cut" ? /"cut"|cut-\$/.test(all) : new RegExp(`[\`"]${kind}-(\\$|[a-z]+\\.webp|[a-z]+-close)`).test(all) && (!f.includes("-close") || all.includes(f))) copy(at("sites/shared/img", f), join(to, "shared/img", f)); }

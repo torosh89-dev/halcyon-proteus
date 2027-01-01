@@ -1,9 +1,9 @@
 // The slides. One device stands in the middle; changing slide turns it away behind a seam that sweeps across, and the next turns in after it.
 // The shapes come straight from the CAD files (tools/site-models.py).
 import * as T from "../vendor/three.module.min.js";
+import { calm } from "./access.js";
 
 const TALL = 100, TURN = 1.25, TIME = .78, REST = -.3;               // height of a device on the stage, how far it turns in a change, how long that takes, and how it stands
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const b64 = (s, A) => new A(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer);
 const FINISH = {                                  // how each kind of surface takes the light
   paint: { roughness: .42, clearcoat: 1, clearcoatRoughness: .07 },
@@ -71,7 +71,7 @@ export async function stage(canvas, names, { base = "models/", start = 0, colour
   const floor = new T.Mesh(new T.PlaneGeometry(900, 900).rotateX(-Math.PI / 2), new T.ShadowMaterial({ color: "#1a100c", opacity: .26 })); floor.receiveShadow = true; scene.add(floor);
 
   // Each slide has its own cutting plane: the seam. It always passes through the camera, so it looks like a straight upright line.
-  const n = names.length, slots = names.map((_, i) => { const g = new T.Group(); g.visible = false; scene.add(g); return { g, yaw: 0, tilt: 0, open: 0, want: 0, item: null, dye: colours[i] || {}, fresh: true, seam: new T.Plane(new T.Vector3(1, 0, 0), 1e5), size: 1, base: 0 }; });
+  const n = names.length, slots = names.map((_, i) => { const g = new T.Group(); g.visible = false; scene.add(g); return { g, yaw: 0, tilt: 0, toYaw: 0, toTilt: 0, open: 0, want: 0, item: null, dye: colours[i] || {}, fresh: true, seam: new T.Plane(new T.Vector3(1, 0, 0), 1e5), size: 1, base: 0 }; });
   let at = start, from = -1, way = 1, p = 1, W = 0, H = 0, wideBox = 1, seen = true, last = 0, raf = 0, still = false, drag = null;
 
   const fit = () => {
@@ -96,14 +96,15 @@ export async function stage(canvas, names, { base = "models/", start = 0, colour
         if (to) ROLES.forEach((r, j) => dyes.value[j].lerp(tone.set(s.dye[r]), jump ? 1 : q)); dyed.value += (to - dyed.value) * q; s.fresh = false;
         if (Math.abs(to - dyed.value) > .002 || (to && ROLES.some((r, j) => { tone.set(s.dye[r]); const c = dyes.value[j]; return Math.abs(c.r - tone.r) + Math.abs(c.g - tone.g) + Math.abs(c.b - tone.b) > .002; }))) wet = true;
       }
-      const on = i === at, out = i === from; s.g.visible = !!s.item && (on || out); if (!s.g.visible) { s.yaw = s.tilt = s.open = s.want = 0; return; }
+      const on = i === at, out = i === from; s.g.visible = !!s.item && (on || out); if (!s.g.visible) { s.yaw = s.tilt = s.open = s.want = s.toYaw = s.toTilt = 0; return; }
+      if (s.toYaw || s.toTilt) { const done = Math.abs(s.toYaw) + Math.abs(s.toTilt) < .002, q = done ? 1 : k, a = s.toYaw * q, b = s.toTilt * q; s.yaw += a; s.toYaw -= a; s.tilt += b; s.toTilt -= b; }   // the buttons turn it the rest of the way, a little each frame
       if (from < 0) cut(s, -1e4, 1); else cut(s, way * (reach - 2 * reach * e), on ? way : -way);
       s.open += (s.want - s.open) * k; const sway = quick ? 0 : Math.sin(t / 2600) * .07;
       s.g.rotation.y = REST + s.yaw + sway + (out ? -way * TURN * e : on ? way * TURN * (1 - e) : 0);
       s.g.position.y = base; s.g.scale.setScalar(s.size * (1 - .3 * s.open)); s.item.group.rotation.x = s.tilt; s.item.apart.value = s.open; s.item.group.position.y = Math.abs(s.tilt) * 34 + s.open * (s.item.lift + 12);
     });
     renderer.render(scene, cam);
-    if (seen && !still && (p < 1 || drag || wet || !calm.matches || slots.some(s => Math.abs(s.want - s.open) > .001))) wake();
+    if (seen && !still && (p < 1 || drag || wet || !calm.matches || slots.some(s => s.toYaw || s.toTilt || Math.abs(s.want - s.open) > .001))) wake();
   };
   const wake = () => { if (!raf) raf = requestAnimationFrame(frame); };
 
@@ -124,10 +125,12 @@ export async function stage(canvas, names, { base = "models/", start = 0, colour
   const drop = e => { if (!drag) return; const d = drag, dx = d.x - d.x0; drag = null; canvas.classList.remove("held"); if (!d.on && e.type === "pointerup" && Math.abs(dx) > 40) go(at - Math.sign(dx), -Math.sign(dx)); wake(); };
   canvas.addEventListener("pointerup", drop); canvas.addEventListener("pointercancel", drop);
 
-  new ResizeObserver(fit).observe(canvas); new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake(); }).observe(canvas); calm.addEventListener("change", wake); fit();
+  new ResizeObserver(fit).observe(canvas); new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake(); }).observe(canvas); document.addEventListener("calm", wake); fit();
   const load = async i => { const r = await fetch(`${base}${names[i]}.json`); if (!r.ok) throw new Error(names[i]); const it = build(await r.json()), s = slots[i]; it.group.children.forEach(m => { m.material.clippingPlanes = [s.seam]; }); s.item = it; measure(s); s.g.add(it.group); onload?.(i); wake(); };
   await load(start); const rest = Promise.allSettled(names.map((_, i) => i === start ? 0 : load(i)));
   return { go, next: d => go(at + d, d), rest, get at() { return at; }, get moving() { return p < 1; }, open: v => { slots[at].want = v; wake(); }, dye: (i, c, now) => { slots[i].dye = c; if (now) slots[i].fresh = true; wake(); }, spin: d => { slots[at].yaw += d; wake(); },
+    /** What the buttons do, for anyone who can't drag: an eighth of a turn, and tip it forwards, back, then level. */
+    turn() { slots[at].toYaw += Math.PI / 4; wake(); }, tilt() { const s = slots[at], now = s.tilt + s.toTilt; s.toTilt = (now > .25 ? -.5 : now < -.25 ? 0 : .5) - s.tilt; wake(); },
     /** Used by tools/site-shots.mjs to take the still pictures. */
     async still(i, yaw, open = 0) { await rest; still = true; at = i; from = -1; p = 1; floor.visible = false; const s = slots[i]; s.yaw = yaw; s.want = s.open = open; cam.clearViewOffset(); const m = s.size * Math.max(s.item.size[0], s.item.size[1] * 1.15, s.item.size[2] * .8) * 1.28, y = s.base + s.size * s.item.size[1] / 2; cam.position.set(0, y + 60, m / 2 / Math.tan(cam.fov / 2 * Math.PI / 180) + 60); cam.lookAt(0, y, 0); cam.updateProjectionMatrix(); s.g.visible = true; frame(performance.now()); return canvas.toDataURL("image/png"); } };
 }

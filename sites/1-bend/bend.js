@@ -1,6 +1,6 @@
 // Draws every picture marked data-gl as a sheet of paper that can bend, plus the liquid cursor. The real <img> stays underneath for
 // reading aloud, clicking and saving; if WebGL is missing, the site shows those instead. Plain WebGL, no library.
-import { $$, clamp, mix, ease, span } from "../shared/core.js";
+import { $$, calm, clamp, mix, ease, span } from "../shared/core.js";
 const N = 12, VERT = `attribute vec2 p;uniform vec4 R;uniform vec2 V,C;uniform float roll,curve;varying vec2 uv,at;void main(){uv=p;vec2 q=R.xy+p*R.zw;
 float d=smoothstep(.1,1.35,q.y/V.y),k=roll*d*d*2.1,cx=mix(C.x,V.x*.5,.3);q.x=cx+(q.x-cx)*(1.+k);q.y+=roll*(1.-cos(p.y*2.2))*R.w*.12;
 float u=(q.x-V.x*.5)/V.x;q.y=C.y+(q.y-C.y)*(1.+curve*u*u*3.2);at=q;gl_Position=vec4(q.x/V.x*2.-1.,1.-q.y/V.y*2.,0.,1.);}`,
@@ -27,8 +27,8 @@ export function bend() {
     });
   }
   function draw(now) {
-    raf = 0; const y = scrollY, strip = document.querySelector(".view:not(.old) .strip"), x = strip?.scrollLeft || 0; pace = mix(pace, clamp(Math.abs(y - lastY) / 90), .18); paceX = mix(paceX, clamp(Math.abs(x - lastX) / 120), .18); lastY = y; lastX = x; if (pace > .004 || paceX > .004) until = Math.max(until, now + 200);
-    if (mouse) { let fast = 0; tail.forEach((p, i) => { const [tx, ty] = i ? tail[i - 1] : mouse, k = i ? .44 : .34, ox = p[0], oy = p[1]; p[0] = mix(p[0], tx, k); p[1] = mix(p[1], ty, k); if (!i) fast = Math.hypot(p[0] - ox, p[1] - oy); }); const want = Math.min(W * .05, 74) * (over ? .8 : 0) + Math.min(fast * 2.4, W * .05); size = mix(size, want, want > size ? .2 : .07); tail.forEach((p, i) => { p[2] = size * (1 - (i / (N - 1)) ** 1.2 * .96); }); if (size > .6) until = Math.max(until, now + 100); }
+    raf = 0; const y = scrollY, strip = document.querySelector(".view:not(.old) .strip"), x = strip?.scrollLeft || 0; pace = mix(pace, clamp(Math.abs(y - lastY) / 90), .18); paceX = mix(paceX, clamp(Math.abs(x - lastX) / 120), .18); lastY = y; lastX = x; if (calm.matches) pace = paceX = 0; if (pace > .004 || paceX > .004) until = Math.max(until, now + 200);
+    if (mouse) { let fast = 0; tail.forEach((p, i) => { const [tx, ty] = i ? tail[i - 1] : mouse, k = calm.matches ? 1 : i ? .44 : .34, ox = p[0], oy = p[1]; p[0] = mix(p[0], tx, k); p[1] = mix(p[1], ty, k); if (!i && !calm.matches) fast = Math.hypot(p[0] - ox, p[1] - oy); }); const want = Math.min(W * .05, 74) * (over ? .8 : 0) + Math.min(fast * 2.4, W * .05); size = mix(size, want, calm.matches ? 1 : want > size ? .2 : .07); tail.forEach((p, i) => { p[2] = size * (1 - (i / (N - 1)) ** 1.2 * .96); }); if (size > .6) until = Math.max(until, now + 100); }
     gl.uniform2f(U.V, W, H); gl.uniform1i(U.T, 0); gl.uniform3fv(U.P, tail.flat()); const m = S.move, bg = css("--bg");
     if (!m) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); if (size > .6) quad([0, 0, W, H], 2, css("--wet")); pictures(document.querySelector(".view"), { roll: pace * .5, curve: paceX * .5 }); }
     else {

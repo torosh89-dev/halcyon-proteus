@@ -91,3 +91,5 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 | `7-cover` | Grey, black and green blocks | A dark sheet rises and the bird assembles |
 
 They share `sites/shared/` (words, form, voice, policies, consent, page changer) and take the company details and the colours on offer from `site/settings.js`. Change those once and all eight sites follow. `node tools/sites-pack.mjs` turns each design into a folder that can be uploaded by itself.
+
+Every site has an accessibility statement at `#accessibility`, written once in `site/js/access.js`, along with the switch that stops movement and the written version of Hal's answer. It says what was checked and what wasn't, so check again when a site changes and then move `checked` in `site/settings.js`.

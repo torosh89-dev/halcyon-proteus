@@ -23,7 +23,7 @@ for (const m of MODELS) pages[m.id] = { title: m.name, html() {
 } };
 document.addEventListener("click", e => { if (e.target.closest(".moon")) { document.documentElement.classList.toggle("night"); paper?.kick(300); } });
 const text = v => { rise(v, { delay: 60, step: 80, ms: 1000 }); appear([...$$(".bar,.index,.foot,.move,.meta>:not(p:first-child),.body>.ask,.says", v)], [{ opacity: 0 }, { opacity: 1 }], { delay: 160, step: 40 }); };
-start({ pages, frame,
+start({ pages, frame, access: { can: ["<b>Move the rows of pictures without swiping.</b> Use the arrow buttons under them, or the arrow keys."] },
   enter(v) { text(v); paper?.kick(1500); },
   async move({ old, view }) {
     const kind = $(".strip", view) ? "strip" : "stack"; old.classList.add("old"); view.style.visibility = "hidden"; let on = false; const words = t => { if (!on && t > .46) { on = true; view.style.visibility = ""; text(view); } };
