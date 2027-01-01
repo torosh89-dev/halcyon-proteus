@@ -75,3 +75,19 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 | `js/session.js` | One outing: pieces, laps, splits, Hal's answers |
 | `js/store.js` | Saved sessions, TCX/CSV export, unit import |
 | `js/app.js`, `app.css` | Screens |
+
+## Websites
+
+`site/` is the main Halcyon website. `sites/` holds seven more designs of it, each in a folder of its own, with a page at `sites/index.html` that links to them all.
+
+| Folder | Look | How pages change |
+|---|---|---|
+| `1-bend` | White, heavy black capitals | Pictures slide in bending like paper |
+| `2-scribble` | Light grey, one blue | A brush scribbles over the page |
+| `3-clip` | Dark and stone, line drawings | The next page grows out of a small window |
+| `4-sweep` | Night pictures | Mist, then dark closing in from below |
+| `5-slide` | Flat bright colours, the intro's animals | The next colour slides up |
+| `6-diagonal` | Off-white and black, fine serif | The next page comes down with a slanted edge |
+| `7-cover` | Grey, black and green blocks | A dark sheet rises and the bird assembles |
+
+They share `sites/shared/` (words, form, voice, policies, consent, page changer) and take the company details and the colours on offer from `site/settings.js`. Change those once and all eight sites follow. `node tools/sites-pack.mjs` turns each design into a folder that can be uploaded by itself.

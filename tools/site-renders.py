@@ -3,6 +3,8 @@
 # bpy's datafiles/studiolights/world (CC0, Poly Haven) into a folder called hdr here. Then:
 # python tools/site-renders.py <that copy> <hoopoe|aetos|proteus|bowseye> <folder>/NAME-COLOUR.png 1200 976 48 env=studio colours=cream,navy [close]
 # COLOUR in the file name is filled in for you. The colours are the ones in site/js/colours.js.
+# Other words you can add: clear norail (a cut-out with a soft shadow, lit by a neutral room, for sites/shared/img/cut-*), night (beside dark water, for night-*).
+# Fade the edges of a cut-out with tools/site-fade.py, then turn either into webp with ffmpeg.
 import bpy,json,sys,base64,math,array,time
 from mathutils import Vector,Matrix
 import numpy as np
@@ -67,7 +69,7 @@ off=Matrix.Translation((-(lo.x+hi.x)/2,-(lo.y+hi.y)/2,-lo.z))
 LO0,HI0=lo.copy(),hi.copy(); LIFTZ=.55 if name in('aetos','proteus') and TIP else 0
 for o in obs: o.matrix_world=off@o.matrix_world
 RAIL=dict(aetos=(-36.9,),proteus=(-45.5,)).get(name)
-if RAIL and TIP:
+if RAIL and TIP and 'norail' not in a:
     ym=17.4/100; cz=RAIL[0]/100; rad=float(RADIUS[name])/100
     bpy.ops.mesh.primitive_cylinder_add(vertices=160,radius=rad,depth=14,rotation=(0,math.pi/2,0)); o=bpy.context.object; o.location=(-(LO0.x+HI0.x)/2,-cz-(LO0.y+HI0.y)/2,ym); bpy.ops.object.shade_smooth()
     m=mat('b8babd','metal',False).copy(); o.data.materials.append(m)
@@ -78,7 +80,7 @@ def hexmat(c,rough):
 FL=-LIFTZ
 vs=[];n=24;prof=[(-14,0),(3.2,0)]+[(3.2+2.6*math.sin(t*math.pi/2/n),2.6-2.6*math.cos(t*math.pi/2/n)) for t in range(1,n+1)]+[(5.8,16)]
 for y,z in prof: vs+=[(-22,y,z+FL),(22,y,z+FL)]
-me=bpy.data.meshes.new('sweep'); me.from_pydata(vs,[],[(2*i,2*i+1,2*i+3,2*i+2) for i in range(len(prof)-1)]); me.shade_smooth(); s=bpy.data.objects.new('sweep',me); me.materials.append(hexmat(HUE[name],.7)); sc.collection.objects.link(s)
+me=bpy.data.meshes.new('sweep'); me.from_pydata(vs,[],[(2*i,2*i+1,2*i+3,2*i+2) for i in range(len(prof)-1)]); me.shade_smooth(); s=bpy.data.objects.new('sweep',me); me.materials.append(hexmat('d9d6d0' if clear else HUE[name],.7)); sc.collection.objects.link(s)
 if clear: s.is_shadow_catcher=True; sc.render.film_transparent=True
 def area(loc,size,power,at,col=(1,1,1),sy=None):
     l=bpy.data.lights.new('l','AREA'); l.energy=power; l.size=size; l.color=col; l.shape='RECTANGLE'; l.size_y=sy or size; o=bpy.data.objects.new('l',l); o.location=loc; o.rotation_euler=(Vector(at)-Vector(loc)).to_track_quat('-Z','Y').to_euler(); sc.collection.objects.link(o)
@@ -90,15 +92,42 @@ w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; w.node_tree.nodes['Bac
 import glob,os
 env=next(x[4:] for x in a if x.startswith('env=')); wn=w.node_tree.nodes; wl=w.node_tree.links; im=wn.new('ShaderNodeTexEnvironment'); im.image=bpy.data.images.load(os.path.abspath('hdr/'+env+'.exr')); mp=wn.new('ShaderNodeMapping'); tc=wn.new('ShaderNodeTexCoord'); wl.new(tc.outputs['Generated'],mp.inputs[0]); mp.inputs['Rotation'].default_value[2]=math.radians(float(next((x[4:] for x in a if x.startswith('rot=')),'0'))); wl.new(mp.outputs[0],im.inputs[0]); hs=wn.new('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value=.25 if env=='studio' else .9; wl.new(im.outputs[0],hs.inputs['Color']); wl.new(hs.outputs[0],wn['Background'].inputs[0]); wn['Background'].inputs[1].default_value=.42
 if 'outdoor' in a: bpy.data.objects.remove(bpy.data.objects['sweep'])
+if 'night' in a:
+    import random; random.seed(7)
+    bpy.data.objects.remove(bpy.data.objects['sweep'])
+    for l in [o for o in sc.collection.objects if o.type=='LIGHT']: bpy.data.objects.remove(l)
+    rail=name in('aetos','proteus'); wz=-2.6 if rail else -.002
+    bpy.ops.mesh.primitive_plane_add(size=160,location=(0,60,wz)); wp=bpy.context.object; wm=bpy.data.materials.new('water'); wm.use_nodes=True; N=wm.node_tree.nodes; L=wm.node_tree.links; B=next(n for n in N if n.type=='BSDF_PRINCIPLED'); I=B.inputs
+    I['Base Color'].default_value=(.004,.007,.014,1); I['Roughness'].default_value=.06 if rail else .2; I['Specular IOR Level'].default_value=.6
+    tc=N.new('ShaderNodeTexCoord'); mp=N.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value=(1.1,2.6,1) if rail else (3,3,3); L.new(tc.outputs['Object'],mp.inputs[0]); last=None
+    for sc_,st,di in (((.8,.5,.35),(3.5,.35,.1)) if rail else ((14,.25,.012),(60,.2,.004))):
+        n=N.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value=sc_; n.inputs['Detail'].default_value=4; L.new(mp.outputs[0],n.inputs['Vector']); bp=N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=st; bp.inputs['Distance'].default_value=di; L.new(n.outputs[0],bp.inputs['Height'])
+        if last: L.new(last,bp.inputs['Normal'])
+        last=bp.outputs[0]
+    L.new(last,I['Normal']); wp.data.materials.append(wm)
+    for k in list(w.node_tree.links): w.node_tree.links.remove(k)
+    tc=wn.new('ShaderNodeTexCoord'); se=wn.new('ShaderNodeSeparateXYZ'); ra=wn.new('ShaderNodeValToRGB'); wl.new(tc.outputs['Generated'],se.inputs[0]); wl.new(se.outputs[2],ra.inputs[0]); e=ra.color_ramp.elements; e[0].position=0; e[0].color=(.085,.13,.25,1); e[1].position=.42; e[1].color=(.006,.01,.026,1); m_=e.new(.1); m_.color=(.035,.06,.13,1); wl.new(ra.outputs[0],wn['Background'].inputs[0]); wl.new(wn['Background'].outputs[0],next(n for n in wn if n.type=='OUTPUT_WORLD').inputs[0]); wn['Background'].inputs[1].default_value=1.1
+    em={}
+    for col,k in(((1,.62,.28),16),((1,.85,.62),20),((.55,.75,1),18),((1,.25,.12),14)):
+        m_=bpy.data.materials.new('e'); m_.use_nodes=True; q=next(n for n in m_.node_tree.nodes if n.type=='BSDF_PRINCIPLED').inputs; q['Emission Color'].default_value=col+(1,); q['Emission Strength'].default_value=k; em[col]=m_
+    ms=list(em.values())
+    for i in range(130):
+        y=random.uniform(26,60); bpy.ops.mesh.primitive_uv_sphere_add(segments=12,ring_count=8,radius=random.uniform(.04,.1)*y/40,location=(random.uniform(-.62,.62)*y,y,wz+random.choice((2.7,3,3.4,4.2,5.2))*random.uniform(.9,1.25)-(0 if rail else 2.3))); bpy.context.object.data.materials.append(random.choices(ms,(5,5,2,1))[0])
+    top=Vector((0,0,size.z*.6))
+    area((-4.5,3.2,3.2),1.0,420,top,(.55,.72,1),4); area((4.8,2.4,2.2),.8,300,top,(.7,.82,1),4); area((-1.5,-3.5,5),2.4,70,top,(1,.9,.78)); area((2.5,-4.5,1.2),1.2,18,top,(.6,.75,1))
 VIEW=dict(hoopoe=(-24,12),aetos=(-20,27),proteus=(-18,27),bowseye=(-32,20))
 yaw,pit=map(math.radians,VIEW[name]);cam=bpy.data.cameras.new('c'); cam.lens=85; co=bpy.data.objects.new('c',cam); sc.collection.objects.link(co); sc.camera=co
 dirn=Vector((math.sin(yaw)*math.cos(pit),-math.cos(yaw)*math.cos(pit),math.sin(pit))); ext=max(size.x+size.y*.5,(size.z+size.y*.35)*W/H*1.0); dist=ext*1.22*cam.lens/cam.sensor_width; at=Vector((0,0,size.z*.47)); co.location=at+dirn*dist; co.rotation_euler=(at-co.location).to_track_quat('-Z','Y').to_euler()
 if 'close' in a:
     C=dict(hoopoe=((.12,-.32,.62),(-38,16),.62),aetos=((-.1,-.3,.72),(-42,30),.62),proteus=((.05,-.3,1.0),(38,24),.6),bowseye=((.1,-1.0,.45),(-34,12),.55))[name]
     yaw,pit=map(math.radians,C[1]); dirn=Vector((math.sin(yaw)*math.cos(pit),-math.cos(yaw)*math.cos(pit),math.sin(pit))); at=Vector(C[0]); co.location=at+dirn*dist*C[2]; co.rotation_euler=(at-co.location).to_track_quat('-Z','Y').to_euler()
-cam.dof.use_dof=True; cam.dof.focus_distance=(co.location-(at if 'close' in a else Vector((0,-size.y*.4,size.z*.55)))).length; cam.dof.aperture_fstop=1.4*dist/8 if False else (2.2 if 'outdoor' not in a else .9)
+if 'night' in a:
+    V=dict(hoopoe=((-27,4.5),1.95,.2,-.02),aetos=((-32,8),1.75,.19,-.05),proteus=((-30,8),1.62,.17,-.05),bowseye=((-30,6.5),1.85,.17,-.03))[name]
+    if 'close' in a: V=dict(proteus=((30,22),.72,.1,.0),aetos=((36,20),.8,.1,0),hoopoe=((28,12),.8,.12,0),bowseye=((24,8),.8,.1,0))[name]
+    yaw,pit=map(math.radians,V[0]); dirn=Vector((math.sin(yaw)*math.cos(pit),-math.cos(yaw)*math.cos(pit),math.sin(pit))); at=Vector((0,0,size.z*.5)); dist=size.x*1.5*V[1]*cam.lens/cam.sensor_width; co.location=at+dirn*dist; co.rotation_euler=(at-co.location).to_track_quat('-Z','Y').to_euler(); cam.shift_x=-V[2]; cam.shift_y=-V[3]
+cam.dof.use_dof=True; cam.dof.focus_distance=(co.location-(at if 'close' in a else Vector((0,-size.y*.4,size.z*.55)))).length; cam.dof.aperture_fstop=1.4*dist/8 if False else (.5 if 'night' in a else 2.2 if 'outdoor' not in a else .9)
 sc.render.engine='CYCLES'; cy=sc.cycles; cy.device='CPU'; cy.samples=SPP; cy.use_adaptive_sampling=True; cy.adaptive_threshold=.02; cy.use_denoising=True; cy.max_bounces=8; cy.sample_clamp_indirect=6
-sc.render.resolution_x=W; sc.render.resolution_y=H; sc.view_settings.view_transform='Khronos PBR Neutral'; sc.view_settings.exposure=-.6 if 'outdoor' in a else -.15; sc.render.image_settings.file_format='PNG'
+sc.render.resolution_x=W; sc.render.resolution_y=H; sc.view_settings.view_transform='Khronos PBR Neutral'; sc.view_settings.exposure=-.6 if 'outdoor' in a else .1 if 'night' in a else -.15; sc.render.image_settings.file_format='PNG'
 sc.render.use_persistent_data=True
 for c in next((x[8:] for x in a if x.startswith('colours=')),'cream').split(','):
     for o,p in zip(obs,d['parts']):
