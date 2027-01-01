@@ -34,7 +34,14 @@ CONFIG = {
     "ahead": 3.5,              # metres from the middle of the boat to the lens: how much the bow lifts in waves
     "lidar": None,   # "/dev/serial0" if you fit one
 }
-# The stock model knows everyday things. It has NO label for logs: that needs a model trained on pictures of them.
+# The model above is the ready-made one. It knows boats, people and birds, and has NO label for logs, rocks or weirs. model/README.md says how
+# to turn our own model into network.rpk. Once that file is there these settings are used, unless boweye.json names another model.
+OWN = {
+    "model": str(HERE / "model" / "network.rpk"),
+    "labels": str(HERE / "model" / "labels.txt"),
+    "boxes": "xy-pixels",
+    "score": {"boat": 0.15, "person": 0.15, "bird": 0.25, "else": 0.1},     # low because the app waits for four sightings before it warns
+}
 KIND = {k: k for k in ("log", "debris", "buoy", "boat", "person", "bird", "rock", "pier", "weir", "bridge", "post", "hazard")} | {"surfboard": "object"}
 
 
@@ -117,7 +124,25 @@ class Eye:
             foot = angles((x0 + x1) / 2, y1, self.win, tilt["pitch"], roll=tilt["roll"])[1]
             if foot > -1.5:                                    # its foot is well above the horizon: on the bank or in the sky
                 out.append((x0, y0, x1, y1, kind, p))
-        return out, why, tilt
+        return single(out), why, tilt
+
+
+def settings(said, own=OWN):
+    """All the settings, given what boweye.json said."""
+    return {**CONFIG, **(own if "model" not in said and Path(own["model"]).exists() else {}), **said}
+
+
+def single(boxes, same=0.5):
+    """One box for each thing. The network can draw several round one thing, under different names: keep the surest of those that mostly overlap."""
+    def overlap(a, b):
+        w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+        both = max(w, 0) * max(h, 0)
+        return both / max((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both, 1e-9)
+    keep = []
+    for b in sorted(boxes, key=lambda b: -b[5]):
+        if all(overlap(b, k) < same for k in keep):
+            keep.append(b)
+    return keep
 
 
 def enough(score, kind):
@@ -223,7 +248,7 @@ def main():
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--level", action="store_true")
     a, f = ap.parse_args(), HERE / "boweye.json"
-    cfg = {**CONFIG, **(json.loads(f.read_text()) if f.exists() else {})}
+    cfg = settings(json.loads(f.read_text()) if f.exists() else {})
     if a.level:
         return level(cfg)
     asyncio.run(serve(cfg, a.fake))

@@ -1,0 +1,12 @@
+log
+debris
+buoy
+boat
+person
+bird
+rock
+pier
+weir
+bridge
+post
+hazard

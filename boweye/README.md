@@ -8,19 +8,22 @@ A pod behind the bow ball that watches ahead and tells Proteus what it sees. The
 
 Rowers sit facing the stern, so Proteus's own cameras see the rower and the banks, never the water ahead. The pod looks there instead.
 
-1. The camera names things (boat, person, bird) and gives their direction. The network runs inside the camera.
+1. The camera names things (boats, people, logs, rocks, weirs and so on) and gives their direction. The network runs inside the camera.
 2. Range is a guess from how big a thing looks. It can be out by half.
 3. Proteus joins the sightings up, works out what the boat could hit, and warns at 12 and 6 seconds.
 
 ## What it can't do yet
 
-- **It can't name logs.** The ready-made network has no label for them. Until you train one on pictures of logs (Sony's IMX500 tools convert it; then set `model` and `labels`), **you get no warning of logs at all**.
+- **It misses things.** On photos it had never seen, our network found 81% of the hazards, and 71% of the logs. It gave at least one true warning on 91% of the photos that held a hazard. Those are other people's photos, mostly taken from the bank. [`model/README.md`](model/README.md) has the full results.
+- **It hasn't been shown to see a log in time.** A log 1.5 m long is about 24 pixels long at 48 m, 12 seconds off. Nearly every log in the test photos was bigger than that.
+- **A weir from upstream is almost invisible** from 0.3 m above the water. Don't count on a warning. Know where your weirs are.
+- **The ready-made network knows no logs, rocks, piers or weirs at all.** The pod uses it until you do step 4 below.
 - **How far it sees is unmeasured.** In simulation, something first seen 40 m off gives about 9 s of warning at 4 m/s, 20 m about 4.5 s, and 12 m about 2.5 s. An oncoming boat first seen at 35 m gives about 4 s.
 - It sees about 24 degrees each side of straight ahead. Proteus's side cameras could fill in the rest by sending the same messages, but the board that switches between them doesn't exist yet, so there is no program for them.
 - **Silence never means clear.**
 - **Flat, sheltered water only, until the motion sensor has been tried in real waves.** Pitching throws the ranges off. In simulation, with the bow swinging 4 degrees each way, a boat passing safely 12 m to one side set off "Hold it up!" in 54 of 60 runs without the sensor and 20 of 60 with it. Flat water gave 19 of 60, so false alarms are common even there. Real waves are messier than these.
 - The motion sensor needs a minute to settle after switching on. Above about 6 degrees each way, Proteus says it's too rough.
-- **It can't see waves.** The lens is about 0.3 m up, and the ready-made network has no label for them.
+- **It can't see waves.** The lens is about 0.3 m up, and neither network has a label for them. Ours has taken a breaking wave for a log.
 
 ## Parts and cost
 
@@ -57,7 +60,7 @@ US dollars, December 2026. **P** is a price seen in a shop; **E** is an estimate
 1. Put Raspberry Pi OS Lite (64-bit) on the card with Raspberry Pi Imager. Set the hostname to `boweye`, the user to `pi`, and the Wi-Fi to the Proteus unit's own password-protected hotspot.
 2. Install: `sudo apt install imx500-all python3-picamera2 python3-serial python3-smbus2 python3-websockets`
 3. In `sudo raspi-config`, under Interface Options, turn I2C on. Motion sensor: 3V to pin 1, SDA to pin 3, SCL to pin 5, ground to pin 9.
-4. Copy this folder to `/home/pi/boweye`.
+4. Copy this folder to `/home/pi/boweye`. Then put our network in the form the camera loads: `sudo apt install imx500-tools`, then `cd /home/pi/boweye/model && imx500-package -i packerOut.zip -o .`. That makes `network.rpk`, and the pod uses it from then on. **This step hasn't been tried on a real Pi.** The first start after it takes some minutes, while the camera loads the network.
 5. Try the link first with `python3 boweye.py --fake`. Proteus should call a log. Don't row with it like that.
 6. On the water, measure from the surface to the lens and put it in `boweye.json`, then run `python3 boweye.py --level` with a clear horizon:
 
@@ -77,4 +80,4 @@ Only the soft pad under the pod changes. In the 3D design, set its width (68 to 
 
 In `sudo raspi-config`, under Interface Options > Serial Port, turn the login shell off and the port on. `tf03.py` reads a Benewake TF03-180 (UART version, about $250 to $263), which gives an exact range within about a degree of straight ahead. The case has no opening for one now; an earlier version of the 3D design does. Add `"lidar": "/dev/serial0"` to `boweye.json`. Its transmit goes to the computer's pin 10, its receive to pin 8, 5 V to pin 4 and ground to pin 9. Check its signal is 3.3 V first.
 
-`geometry.py`, `level.py` and `tf03.py` are tested with made-up sightings, motion and lidar frames. The code that talks to the camera and motion sensor follows the makers' documents but has not run on real ones.
+`geometry.py`, `level.py` and `tf03.py` are tested with made-up sightings, motion and lidar frames. The code that talks to the camera and motion sensor follows the makers' documents but has not run on real ones. The part that reads our network's answers was checked against the converted network, run on a computer.

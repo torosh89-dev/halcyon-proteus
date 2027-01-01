@@ -74,6 +74,22 @@ class Geometry(unittest.TestCase):
         self.assertEqual([enough(each, k) for k in ("log", "boat")], [.3, .5])
         self.assertEqual(enough({"log": .3}, "boat"), .45)
 
+    def test_one_box_for_each_thing(self):
+        from boweye import single
+        buoy, again, cox, boat = (.4, .4, .5, .5, "buoy", .5), (.4, .41, .5, .51, "boat", .3), (.62, .5, .66, .6, "person", .6), (.5, .5, .9, .6, "boat", .8)
+        self.assertEqual(single([buoy, again, cox, boat]), [boat, cox, buoy])      # the same buoy under two names is one thing; a person in a boat is two
+
+    def test_our_model_is_used_once_it_is_there(self):
+        from boweye import CONFIG, OWN, enough, settings
+        here = {**OWN, "model": __file__}
+        self.assertEqual(settings({}, {**OWN, "model": "/no/such/file"}), CONFIG)
+        self.assertEqual(settings({"height": .4}, here), {**CONFIG, **here, "height": .4})
+        self.assertEqual(settings({"model": "mine.rpk"}, here), {**CONFIG, "model": "mine.rpk"})
+        from pathlib import Path
+        kinds = (Path(__file__).parent / "model" / "labels.txt").read_text().split()
+        from boweye import KIND
+        self.assertTrue(len(kinds) == 12 and all(KIND.get(k) == k and 0 < enough(OWN["score"], k) < 1 for k in kinds))
+
     def test_every_label_has_a_height(self):
         from boweye import KIND
         self.assertLessEqual(set(KIND.values()), set(HEIGHT))

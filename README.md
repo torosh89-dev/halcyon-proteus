@@ -47,7 +47,7 @@ Rowers can't see where they're going. The bow eye is a small camera pod behind t
 - The pale shape under each object is where it could be. It's long when the range is a guess.
 - If the pod can't be found, stops, can't see, or loses its lidar, the page and Hal say so.
 
-**It is an aid, not a lookout. Keep looking round.** It has never been on the water. It can miss low logs, swimmers, and anything in glare, fog or the dark. No warning doesn't mean clear water.
+**It is an aid, not a lookout. Keep looking round.** It has never been on the water. On test photos it missed about one hazard in five, and more of the logs, posts and weirs. Low sun and glare looked hardest, and it hasn't been tried properly at night. No warning doesn't mean clear water.
 
 **Flat, sheltered water only.** In waves the bow pitches, which throws the ranges off and sets off false "Hold it up!" warnings. A motion sensor in the pod is meant to allow for that, but it has only been simulated, so it isn't ready for coastal rowing. Proteus says so if the pitching gets too much. With no GPS it assumes 4 m/s, and says so.
 
@@ -95,4 +95,5 @@ If you change what Hal says, `npm test` names any phrase that has no recording. 
 | `js/ahead.js` | Bow eye: tracks, warnings, the simulated river |
 | `js/link.js`, `js/scene.js` | Bow eye: radio link; the 3D view |
 | `boweye/` | The pod's own program, tests, parts and set-up |
+| `boweye/model/` | The network that spots hazards: how well it does, how it was made, its own licence |
 | `js/app.js`, `app.css` | Screens |

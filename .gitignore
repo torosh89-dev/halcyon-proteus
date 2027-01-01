@@ -5,3 +5,4 @@ node_modules/
 *.tcx
 __pycache__/
 boweye/boweye.json
+boweye/model/network.rpk
