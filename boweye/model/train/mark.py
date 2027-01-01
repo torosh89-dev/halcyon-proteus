@@ -4,7 +4,7 @@
 
 PHOTOS is a folder with each photo as <name>.jpg (see ../README.md for where they come from). conf is one number, or a kind at a
 time: log=0.3,else=0.1. The default is what the pod uses, and boxes are merged as the pod merges them.
-For a converted model, give its folder (boweye_imx_model) and use the Python that convert.py ran in.
+For a converted model, give its folder (boweye_imx_model, in convert.py's OUT) and use the Python that convert.py ran in.
 """
 import json
 import sys

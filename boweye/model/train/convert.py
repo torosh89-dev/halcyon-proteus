@@ -6,6 +6,7 @@
 CALIBRATION is a folder of 300 or more river photos, of the sort the camera will see and none from the exams. They set the 8-bit ranges.
 """
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -39,7 +40,7 @@ subprocess.run = lambda a, *r, **k: None if "imxconv" in str(a) else run(a, *r, 
 (out / "calibration").mkdir(exist_ok=True)
 if not (out / "calibration" / "images").exists():
     os.symlink(photos, out / "calibration" / "images")
-net = YOLO(model)
+net = YOLO(shutil.copy(model, out))               # a copy, because the converted model is written beside it
 names = "".join(f"  {i}: {n}\n" for i, n in net.names.items())
 (out / "calibration.yaml").write_text(f"path: {out / 'calibration'}\ntrain: images\nval: images\nnames:\n{names}")
 made = Path(net.export(format="imx", imgsz=640, data=str(out / "calibration.yaml"), conf=.05, iou=.6, max_det=100))
